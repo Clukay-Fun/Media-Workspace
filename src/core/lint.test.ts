@@ -398,7 +398,7 @@ describe("质检：账号版式", () => {
     expect(off[0]?.message).toContain("脸小了 29%");
   });
 
-  it("人物偏离不足 100px 不报，达到 100px 仍报", () => {
+  it("纵向偏离不足 100px 不报，达到 100px 仍报；横向 30px 仍按旧阈值报告", () => {
     const p = make([]);
     const y65 = 0.4 + 65 / 1920;
     expect(
@@ -408,6 +408,11 @@ describe("质检：账号版式", () => {
     const y100 = 0.4 + 100 / 1920;
     expect(
       codes(p, { faces: { a1: face }, layout: layout({ cx: 0.5, top: y100, bottom: y100 + 0.1 }) }),
+    ).toContain("FACE_OFF_LAYOUT:c1");
+
+    const x30 = 0.5 + 30 / 1080;
+    expect(
+      codes(p, { faces: { a1: face }, layout: layout({ cx: x30, top: 0.4, bottom: 0.5 }) }),
     ).toContain("FACE_OFF_LAYOUT:c1");
   });
 
