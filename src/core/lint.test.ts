@@ -391,11 +391,24 @@ describe("质检：账号版式", () => {
     const off = lintProject(p, {
       styles,
       faces: { a1: face },
-      layout: layout({ cx: 0.5, top: 0.36, bottom: 0.5 }),
+      layout: layout({ cx: 0.5, top: 0.34, bottom: 0.48 }),
     });
     expect(off.map((i) => i.code)).toEqual(["FACE_OFF_LAYOUT"]);
     expect(off[0]?.message).toContain("偏下");
     expect(off[0]?.message).toContain("脸小了 29%");
+  });
+
+  it("人物偏离不足 100px 不报，达到 100px 仍报", () => {
+    const p = make([]);
+    const y65 = 0.4 + 65 / 1920;
+    expect(
+      codes(p, { faces: { a1: face }, layout: layout({ cx: 0.5, top: y65, bottom: y65 + 0.1 }) }),
+    ).toEqual([]);
+
+    const y100 = 0.4 + 100 / 1920;
+    expect(
+      codes(p, { faces: { a1: face }, layout: layout({ cx: 0.5, top: y100, bottom: y100 + 0.1 }) }),
+    ).toContain("FACE_OFF_LAYOUT:c1");
   });
 
   it("主轨倍速和账号设置不一致时提示", () => {

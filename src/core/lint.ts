@@ -78,8 +78,8 @@ export type LintOptions = {
   layout?: (Pick<Layout, "face" | "captionStyle" | "titleStyle"> & { speed?: number }) | null;
 };
 
-/** 人脸偏离版式多少算偏（占画面比例）：约 27px 横向、48px 纵向；人脸大小差 10% 以上 */
-const FACE_POS_TOLERANCE = 0.025;
+/** 人脸中心/上沿偏离版式达到 100px 才报；人脸大小差 10% 以上仍报 */
+const FACE_POSITION_TOLERANCE_PX = 100;
 const FACE_SIZE_TOLERANCE = 0.1;
 
 const CJK = /[⺀-鿿가-힯豈-﫿＀-￯　-〿]/;
@@ -526,9 +526,9 @@ export function lintProject(project: Project, opts: LintOptions): LintIssue[] {
       const h = (t.scale * face.h * source.height * k) / height;
       const want = target.bottom - target.top;
       const off = [
-        Math.abs(cx - target.cx) > FACE_POS_TOLERANCE &&
+        Math.abs(cx - target.cx) * width >= FACE_POSITION_TOLERANCE_PX - 1e-6 &&
           `${cx < target.cx ? "偏左" : "偏右"} ${Math.round(Math.abs(cx - target.cx) * width)}px`,
-        Math.abs(top - target.top) > FACE_POS_TOLERANCE &&
+        Math.abs(top - target.top) * height >= FACE_POSITION_TOLERANCE_PX - 1e-6 &&
           `${top < target.top ? "偏上" : "偏下"} ${Math.round(Math.abs(top - target.top) * height)}px`,
         Math.abs(h / want - 1) > FACE_SIZE_TOLERANCE &&
           `脸${h > want ? "大" : "小"}了 ${Math.round(Math.abs(h / want - 1) * 100)}%`,

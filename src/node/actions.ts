@@ -550,10 +550,14 @@ export async function frameProject(
     await facesProject(dir, { source: o.source, actor: o.actor, onLog: o.onLog });
     p = await loadProject(dir);
   }
-  const groups = new Map<string, { asset: string; crop: MainClip["crop"]; clips: MainClip[] }>();
+  const groups = new Map<
+    string,
+    { asset: string; crop: MainClip["crop"]; rotationDeg: number; clips: MainClip[] }
+  >();
   for (const c of clipsOf()) {
     const key = `${c.asset}:${JSON.stringify(c.crop ?? null)}`;
-    const group = groups.get(key) ?? { asset: c.asset, crop: c.crop, clips: [] };
+    const group = groups.get(key) ?? { asset: c.asset, crop: c.crop, rotationDeg: 0, clips: [] };
+    group.rotationDeg = Math.max(group.rotationDeg, Math.abs(c.transform?.rotation ?? 0));
     group.clips.push(c);
     groups.set(key, group);
   }
@@ -561,7 +565,7 @@ export async function frameProject(
   const ops: Op[] = [];
   const plans: (FramePlan & { asset: string; clips: string[] })[] = [];
   const skipped: { id: string; reason: string }[] = [];
-  for (const { asset: assetId, crop, clips } of groups.values()) {
+  for (const { asset: assetId, crop, rotationDeg, clips } of groups.values()) {
     const a = p.assets[assetId];
     let faces = faceCache.get(assetId);
     if (faces === undefined) {
@@ -585,7 +589,13 @@ export async function frameProject(
         });
       continue;
     }
-    const plan = planFrame(box, croppedSize({ width: sw, height: sh }, crop), p.canvas, target);
+    const plan = planFrame(
+      box,
+      croppedSize({ width: sw, height: sh }, crop),
+      p.canvas,
+      target,
+      rotationDeg,
+    );
     const moved: string[] = [];
     for (const c of clips) {
       if (c.keyframes.length > 0) {
@@ -1111,7 +1121,12 @@ export function guideInfo() {
       "「第 N 个观点」按章节定位：开场之后的第 N 章（没分章先 chapters.set），卡片锚在亮出观点的那句字幕上，内容只从这一章的字幕里提炼",
       "片尾：人说接上默认片尾时用 outro（不给 file 用默认片尾，默认叠化 300ms，fadeMs: 0 硬切）；没设置默认片尾会报 NOT_FOUND，请人用 mw outro-default <视频文件> 设置",
       "封面：先在未剪静音的时间线上用 cover.update 写 atMs（1 秒以后、表情好的一帧）和 title: { template, style, props }；atMs 是时间线时间，主轨有倍速时用原片时间除以倍速换算（例如 1.1 倍速下取原片 33.5 秒，atMs 约 30455 ms）。设置后先运行 lint，确认没有 COVER_OUT_OF_RANGE，再运行 cover 导出，之后再剪静音；剪后时间线会变化，需要重新导出时重新选择有效时间。封面只有主画面和封面标题",
-      "封面标题由 AI 根据内容提炼成两行短句，每行不超过 7 个字，不能直接使用文稿原句；横条不要压住脸。可将 coverReferenceStyle 复制为工程样式并按画面调整 title-bar 的 bar 位置、高度和透明度，导出后检查文字与人脸",
+      "封面标题用文案第一行原文，不改写、不提炼、不增减字，只去掉句末标点；手动硬换行成两行，断在语义边界（状语/介词短语｜谓语、动词｜宾语），取靠近中间的边界，不拆词、不拆带「的」的名词短语，两行字数相同也可以；文字很短（≤6 字）且没有合适断点时保持一行。例如「不要在评论区咨询对敲换汇」→「不要在评论区 / 咨询对敲换汇」",
+      "顶部标题同样用文案第一行原文，遵守封面标题的断行规则",
+      "封面位置：横条在人物下方，top 1068、height 360、color #000000A8；文字水平居中 x=540、垂直中心 y=1248（横条中心）；两行 120 号字完整落在横条内；人脸框下边缘必须小于 1048，横条不能压到人脸",
+      "运行顺序：mw faces 必须先于 mw frame；faces 失败或没有检测到人脸时要报告，不要静默跳过",
+      "封面导出后用 cover.update set:null 清掉工程里的封面配置，否则最终 lint 可能残留 COVER_OUT_OF_RANGE",
+      "倾斜校正：rotation 单位为度，图像 y 轴向下，正角表示右端更低；负角表示逆时针旋转画面来校正。校正后 scale 不得低于 s_min = cos(θ) + max(H/W, W/H) × |sin(θ)| + 0.004（θ 用弧度计算）；mw frame 会保证这一点",
       "提交后跑 lint：字太小、出安全区、字幕放不下、互相遮挡、挡脸、人物偏离账号版式（FACE_OFF_LAYOUT → 跑 frame）；level 为 hint 的只是提示，有账号版式时以版式为准；导入新视频时看一眼 subtitleCheck，原片已有字幕会重影",
     ],
     coverReferenceStyle: {
@@ -1134,7 +1149,7 @@ export function guideInfo() {
       box: null,
       layout: {
         x: 540,
-        y: 236,
+        y: 1248,
         anchor: "center",
         maxWidth: 1040,
         maxLines: 2,

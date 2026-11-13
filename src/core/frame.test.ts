@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { planFrame, typicalFace } from "./frame";
+import { minimumScaleForRotation, planFrame, typicalFace } from "./frame";
 
 const portrait = { width: 1080, height: 1920 };
 const target = { cx: 0.5, top: 0.36, bottom: 0.5 };
@@ -50,9 +50,11 @@ describe("人脸代表位置", () => {
 describe("按版式摆人物", () => {
   it("放大并移动，让人脸框落在目标位置", () => {
     const plan = planFrame({ x: 0.45, y: 0.4, w: 0.1, h: 0.1 }, portrait, portrait, target);
-    expect(plan.transform.scale).toBeCloseTo(1.4, 3);
-    expect(plan.face).toEqual(target);
-    expect(plan.clamped).toBe(false);
+    expect(plan).toEqual({
+      transform: { x: 540, y: 960, scale: 1.4 },
+      face: target,
+      clamped: false,
+    });
   });
 
   it("不露黑边：要缩小时停在刚好盖满，要挪出边时停在边上", () => {
@@ -76,5 +78,66 @@ describe("按版式摆人物", () => {
     );
     // contain 之后高 607.5，要盖满 1920 高至少放大 3.16 倍
     expect(plan.transform.scale).toBeGreaterThanOrEqual(3.16);
+  });
+
+  it("旋转安全缩放公式按角度计算，并对零角度保持旧值", () => {
+    expect(minimumScaleForRotation(0, portrait)).toBe(1);
+    expect(minimumScaleForRotation(1, portrait)).toBeCloseTo(1.034874, 6);
+    expect(minimumScaleForRotation(1.239124, portrait)).toBeCloseTo(1.042211, 6);
+    expect(minimumScaleForRotation(5, portrait)).toBeCloseTo(1.155138, 6);
+  });
+
+  it("旋转时 scale 不低于安全线，约 1° 时画布四角仍落在素材内", () => {
+    const rotationDeg = 1;
+    const coversCanvas = (plan: ReturnType<typeof planFrame>) => {
+      const radians = (rotationDeg * Math.PI) / 180;
+      const cos = Math.cos(radians);
+      const sin = Math.sin(radians);
+      for (const x of [0, portrait.width]) {
+        for (const y of [0, portrait.height]) {
+          const dx = x - plan.transform.x;
+          const dy = y - plan.transform.y;
+          const sourceX = (cos * dx + sin * dy) / plan.transform.scale;
+          const sourceY = (-sin * dx + cos * dy) / plan.transform.scale;
+          expect(Math.abs(sourceX)).toBeLessThanOrEqual(portrait.width / 2);
+          expect(Math.abs(sourceY)).toBeLessThanOrEqual(portrait.height / 2);
+        }
+      }
+    };
+
+    const centered = planFrame(
+      { x: 0.4, y: 0.3647, w: 0.2, h: 0.14 },
+      portrait,
+      portrait,
+      { cx: 0.5, top: 0.36, bottom: 0.5 },
+      rotationDeg,
+    );
+    expect(centered.transform.scale).toBeGreaterThanOrEqual(
+      minimumScaleForRotation(rotationDeg, portrait),
+    );
+    coversCanvas(centered);
+
+    const edge = planFrame(
+      { x: 0, y: 0.3647, w: 0.2, h: 0.14 },
+      portrait,
+      portrait,
+      { cx: 0.5, top: 0.36, bottom: 0.5 },
+      rotationDeg,
+    );
+    expect(edge.clamped).toBe(true);
+    coversCanvas(edge);
+  });
+
+  it("带旋转角 frame 时把 scale 设到计算出的安全线", () => {
+    const plan = planFrame(
+      { x: 0.4, y: 0.3, w: 0.2, h: 0.3 },
+      portrait,
+      portrait,
+      target,
+      -1.239124,
+    );
+    expect(plan.transform.scale).toBeGreaterThanOrEqual(
+      minimumScaleForRotation(-1.239124, portrait),
+    );
   });
 });
