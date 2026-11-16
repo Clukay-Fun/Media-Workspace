@@ -163,6 +163,7 @@ export type ScriptDiff = {
 export function alignScript(
   script: string,
   heard: Spoken[],
+  onSteps?: (steps: { t: "=" | "~" | "-" | "+"; i: number; j: number }[]) => void,
 ): { spoken: Spoken[]; diffs: ScriptDiff[] } {
   // 文稿拆成发音字 + 后面跟的标点；换行当作句号
   const want: Spoken[] = [];
@@ -212,6 +213,7 @@ export function alignScript(
     }
   }
   steps.reverse();
+  onSteps?.(steps);
 
   const known: (number | null)[] = new Array(n).fill(null);
   for (const s of steps) if (s.t === "=" || s.t === "~") known[s.i] = heard[s.j]?.startMs ?? null;
@@ -278,6 +280,115 @@ export type Line = {
   /** 一句话太长、按字数切成了几行中的一行：切点是按词边界估的，值得看一眼读起来顺不顺 */
   split: boolean;
 };
+
+/** 文案定分条，口播额外内容按连续对齐片段处理。 */
+export function scriptLinesWithExtras(script: string, title: string, heard: Spoken[]) {
+  type Step = { t: "=" | "~" | "-" | "+"; i: number; j: number };
+  let steps: Step[] = [];
+  const { spoken, diffs } = alignScript(script, heard, (s) => {
+    steps = s;
+  });
+  const texts = script
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const titleLines = title
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const clean = (s: string) => [...s].filter((c) => !SILENT.test(c)).join("");
+  const candidates: { text: string; chars: Spoken[]; kind: string }[] = [];
+  const missingLines: string[] = [];
+  let cursor = 0;
+  for (const text of texts) {
+    const length = [...clean(text)].length;
+    const matched = steps.some(
+      (s) => s.i >= cursor && s.i < cursor + length && (s.t === "=" || s.t === "~"),
+    );
+    if (matched)
+      candidates.push({ text, chars: spoken.slice(cursor, cursor + length), kind: "script" });
+    else missingLines.push(text);
+    cursor += length;
+  }
+  const ignored: { text: string; atMs: number }[] = [];
+  const extras: { text: string; atMs: number; source: string }[] = [];
+  const similar = (a: string, b: string) => {
+    const x = [...a.toLowerCase()];
+    const y = [...b.toLowerCase()];
+    let row = Array.from({ length: y.length + 1 }, (_, i) => i);
+    for (let i = 0; i < x.length; i++) {
+      const next = [i + 1];
+      for (let j = 0; j < y.length; j++)
+        next.push(
+          Math.min(
+            (row[j + 1] ?? 0) + 1,
+            (next[j] ?? 0) + 1,
+            (row[j] ?? 0) + (x[i] === y[j] ? 0 : 1),
+          ),
+        );
+      row = next;
+    }
+    return 1 - (row[y.length] ?? 0) / Math.max(x.length, y.length, 1);
+  };
+  for (let k = 0; k < steps.length; ) {
+    if (steps[k]?.t !== "+") {
+      k++;
+      continue;
+    }
+    const chars: Spoken[] = [];
+    while (steps[k]?.t === "+") {
+      const h = heard[steps[k]!.j];
+      if (h) chars.push(h);
+      k++;
+    }
+    const text = chars.map((s) => s.c).join("");
+    if (chars.length < 3) {
+      ignored.push({ text, atMs: chars[0]?.startMs ?? 0 });
+      continue;
+    }
+    if (titleLines.length > 0 && similar(text, clean(titleLines.join(""))) >= 0.8) {
+      let offset = 0;
+      const total = [...clean(titleLines.join(""))].length;
+      for (const line of titleLines) {
+        const end = Math.round(((offset + [...clean(line)].length) / total) * chars.length);
+        const begin = Math.round((offset / total) * chars.length);
+        const part = chars.slice(begin, Math.max(begin + 1, end));
+        offset += [...clean(line)].length;
+        candidates.push({ text: line, chars: part, kind: "title" });
+        extras.push({ text: line, atMs: part[0]?.startMs ?? 0, source: "title" });
+      }
+    } else {
+      candidates.push({ text, chars, kind: "heard" });
+      extras.push({ text, atMs: chars[0]?.startMs ?? 0, source: "heard" });
+    }
+  }
+  candidates.sort((a, b) => (a.chars[0]?.startMs ?? 0) - (b.chars[0]?.startMs ?? 0));
+  let previous = 0;
+  const lines: Line[] = candidates.map((c, i) => {
+    const startMs = Math.max(previous, (c.chars[0]?.startMs ?? 0) - 60);
+    const next = candidates[i + 1]?.chars[0]?.startMs;
+    const endMs = Math.max(
+      startMs + 1,
+      Math.min(
+        (c.chars.at(-1)?.startMs ?? startMs) + 300,
+        next === undefined ? Infinity : next - 60,
+      ),
+    );
+    previous = endMs;
+    let index = 0;
+    const charStartMs = [...c.text].map((ch) => {
+      if (SILENT.test(ch))
+        return Math.max(startMs, c.chars[Math.max(0, index - 1)]?.startMs ?? startMs);
+      const mapped = Math.min(
+        c.chars.length - 1,
+        Math.floor((index++ * c.chars.length) / Math.max([...clean(c.text)].length, 1)),
+      );
+      return Math.max(startMs, c.chars[mapped]?.startMs ?? startMs);
+    });
+    return { text: c.text, startMs, endMs, charStartMs, split: false };
+  });
+  return { lines, diffs, extras, ignored, missingLines };
+}
 
 /** 断句的标点：顿号不断（「出发日期、集合地点」是一句） */
 const BREAK = /[，。！？；：,.!?;:…—]/;

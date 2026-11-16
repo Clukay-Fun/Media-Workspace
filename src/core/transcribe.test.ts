@@ -5,6 +5,7 @@ import {
   heardChars,
   normalizeScript,
   scriptLines,
+  scriptLinesWithExtras,
   segmentLines,
   speechRegions,
 } from "./transcribe";
@@ -21,6 +22,39 @@ const say = (text: string, fromMs: number, punct: Record<number, string> = {}) =
   [...text].map((c, i) => ({ c, startMs: fromMs + i * 180, punct: punct[i] ?? "" }));
 
 describe("文稿逐行字幕", () => {
+  it("标题口播拆为两条并忽略短口头语", () => {
+    const result = scriptLinesWithExtras(
+      "我觉得\n这是重点",
+      "移民财产转移\n最常见的坑",
+      say("移民财产转移最常见的坑我觉得呢这是重点", 1000),
+    );
+    expect(result.lines.map((x) => x.text)).toEqual([
+      "移民财产转移",
+      "最常见的坑",
+      "我觉得",
+      "这是重点",
+    ]);
+    expect(result.ignored.map((x) => x.text)).toEqual(["呢"]);
+    expect(result.extras.map((x) => x.source)).toEqual(["title", "title"]);
+  });
+  it("完整未读的文稿行不生成字幕", () => {
+    const result = scriptLinesWithExtras(
+      "今天出发\n完全遗漏的句子\n明天回来",
+      "",
+      say("今天出发明天回来", 1000),
+    );
+    expect(result.missingLines).toEqual(["完全遗漏的句子"]);
+    expect(result.lines.map((x) => x.text)).toEqual(["今天出发", "明天回来"]);
+  });
+  it("非标题长口播独立成条并修正识音错字", () => {
+    const result = scriptLinesWithExtras(
+      "天气很好",
+      "其他标题",
+      say("另外补充说明今天天汽很好", 1000),
+    );
+    expect(result.extras.some((x) => x.source === "heard")).toBe(true);
+    expect(result.lines.at(-1)?.text).toBe("天气很好");
+  });
   it("保留非空行顺序、长句和顿号，并使用校字时间", () => {
     const script = "这是一个超过十六个字的字幕完整内容不被拆开\n\n苹果、香蕉和梨";
     const heard = say("这是一个超过十六个字的字幕完整内容不被拆开苹果香蕉和梨", 1000);

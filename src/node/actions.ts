@@ -30,6 +30,7 @@ import {
   normalizeScript,
   type ScriptDiff,
   scriptLines,
+  scriptLinesWithExtras,
   segmentLines,
 } from "../core/transcribe";
 import { validate } from "../core/validate";
@@ -815,6 +816,8 @@ export async function transcribeProject(
     track?: string;
     maxChars?: number;
     scriptLines?: boolean;
+    scriptLinesHeard?: boolean;
+    scriptTitle?: string;
     mode?: "replace" | "append";
     baseRevision?: number;
     dryRun?: boolean;
@@ -857,10 +860,16 @@ export async function transcribeProject(
   if (normalized?.text.trim()) {
     ({ spoken, diffs } = alignScript(normalized.text, heard));
   }
-  if (o.scriptLines && !script?.trim()) throw new MwError("USAGE", "逐行模式需要文稿");
-  const lines = o.scriptLines
-    ? scriptLines(script as string, spoken)
-    : segmentLines(spoken, regions, { maxChars });
+  if ((o.scriptLines || o.scriptLinesHeard) && !script?.trim())
+    throw new MwError("USAGE", "逐行模式需要文稿");
+  const reconciled = o.scriptLinesHeard
+    ? scriptLinesWithExtras(script as string, o.scriptTitle ?? "", heard)
+    : null;
+  const lines = reconciled
+    ? reconciled.lines
+    : o.scriptLines
+      ? scriptLines(script as string, spoken)
+      : segmentLines(spoken, regions, { maxChars });
   if (lines.length === 0) throw new MwError("MEDIA", "没有识别出说话的声音", { path: a.path });
   const r = await applyToProject(dir, {
     ops: [
@@ -885,6 +894,13 @@ export async function transcribeProject(
     maxChars,
     usedScript: Boolean(normalized?.text.trim()),
     heard: text,
+    ...(reconciled
+      ? {
+          extras: reconciled.extras,
+          ignored: reconciled.ignored,
+          missingLines: reconciled.missingLines,
+        }
+      : {}),
     // fixed 是识音认错、已经按文稿改的字；missing / extra 要用户看一下（漏读、多读、改口）
     diffs,
     check: diffs.filter((d) => d.kind !== "fixed"),
