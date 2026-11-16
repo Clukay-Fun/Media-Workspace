@@ -50,6 +50,39 @@ const codes = (p: Project, extra: Partial<Parameters<typeof lintProject>[1]> = {
   lintProject(p, { styles, ...extra }).map((i) => `${i.code}:${i.id}`);
 
 describe("质检", () => {
+  it("顶部标题忽略上安全线但保留左右及其他文字检查", () => {
+    const overlay = (id: string, template: string) => ({
+      id,
+      template,
+      at: { ms: 0 },
+      durationMs: 1000,
+      props: {},
+    });
+    const bounds =
+      (x0: number, x1: number): OverlayBounds =>
+      () => ({
+        text: [{ x0, y0: 50, x1, y1: 200 }],
+        shapes: [],
+      });
+    expect(
+      codes(make([], [overlay("top", "title-bar")]), { overlayBounds: bounds(100, 900) }),
+    ).not.toContain("TEXT_OUTSIDE_SAFE_AREA:top");
+    expect(
+      codes(make([], [overlay("other", "text-card")]), { overlayBounds: bounds(100, 900) }),
+    ).toContain("TEXT_OUTSIDE_SAFE_AREA:other");
+    for (const [x0, x1] of [
+      [0, 900],
+      [100, 1080],
+    ] as const) {
+      expect(
+        codes(make([], [overlay("top", "title-bar")]), { overlayBounds: bounds(x0, x1) }),
+      ).toContain("TEXT_OUTSIDE_SAFE_AREA:top");
+    }
+    const high = TextStyle.parse({ ...caption, layout: { ...caption.layout, y: 50 } });
+    expect(
+      codes(make([cap("high", 0, "字幕", "high")]), { styles: { ...styles, high } }),
+    ).toContain("TEXT_OUTSIDE_SAFE_AREA:high");
+  });
   it("自然折行的单行、双行安全区与真正越界", () => {
     const fit = TextStyle.parse({
       ...caption,

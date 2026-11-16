@@ -143,6 +143,7 @@ type Placed = {
   style: TextStyle;
   text: Box[];
   shapes: Box[];
+  ignoreTopSafeArea?: boolean;
   /** 全屏卡：本来就要盖住画面，不算遮挡、挡脸 */
   full?: boolean;
   /** 半屏卡：主画面上移到位之后才算挡脸（上移的 400ms 里卡片还在淡入） */
@@ -270,6 +271,7 @@ export function lintProject(project: Project, opts: LintOptions): LintIssue[] {
       to: o.from + o.durationInFrames,
       style: st,
       ...b,
+      ignoreTopSafeArea: o.template === "title-bar",
       full: o.size === "full",
       half: o.size === "half",
     });
@@ -312,7 +314,7 @@ export function lintProject(project: Project, opts: LintOptions): LintIssue[] {
       const out = [
         b.x0 < inner.x0 - 1 && `左边 ${Math.round(inner.x0 - b.x0)}px`,
         b.x1 > inner.x1 + 1 && `右边 ${Math.round(b.x1 - inner.x1)}px`,
-        b.y0 < inner.y0 - 1 && `上边 ${Math.round(inner.y0 - b.y0)}px`,
+        !p.ignoreTopSafeArea && b.y0 < inner.y0 - 1 && `上边 ${Math.round(inner.y0 - b.y0)}px`,
         b.y1 > inner.y1 + 1 && `下边 ${Math.round(b.y1 - inner.y1)}px`,
       ].filter(Boolean);
       if (out.length === 0) continue;
