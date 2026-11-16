@@ -4,6 +4,7 @@ import {
   chunkRegions,
   heardChars,
   normalizeScript,
+  scriptLines,
   segmentLines,
   speechRegions,
 } from "./transcribe";
@@ -18,6 +19,18 @@ function audio(totalMs: number, voiced: [number, number][]): Float32Array {
 /** 一串字，每 180ms 一个，从 fromMs 开始 */
 const say = (text: string, fromMs: number, punct: Record<number, string> = {}) =>
   [...text].map((c, i) => ({ c, startMs: fromMs + i * 180, punct: punct[i] ?? "" }));
+
+describe("文稿逐行字幕", () => {
+  it("保留非空行顺序、长句和顿号，并使用校字时间", () => {
+    const script = "这是一个超过十六个字的字幕完整内容不被拆开\n\n苹果、香蕉和梨";
+    const heard = say("这是一个超过十六个字的字幕完整内容不被拆开苹果香蕉和梨", 1000);
+    const { spoken } = alignScript(script, heard);
+    const lines = scriptLines(script, spoken);
+    expect(lines.map((line) => line.text)).toEqual(script.split("\n").filter(Boolean));
+    expect(lines[0]!.endMs).toBeLessThanOrEqual(lines[1]!.startMs);
+    expect(lines[1]!.charStartMs).toHaveLength([...lines[1]!.text].length);
+  });
+});
 
 describe("说话段落", () => {
   it("短停顿不断开，长停顿断开；加上偏移和余量", () => {

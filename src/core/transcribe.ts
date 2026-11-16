@@ -33,6 +33,36 @@ export function normalizeScript(script: string): ScriptInput {
 /** 一个发音的字：c 是显示的字，startMs 是开始念的源时间；punct 是紧跟在后面的标点（来自文稿或识音） */
 export type Spoken = { c: string; startMs: number; punct: string };
 
+/** 按文稿行保留完整文本，发音时间仍由全篇校字结果提供。 */
+export function scriptLines(script: string, spoken: Spoken[]): Line[] {
+  const texts = script
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+  let cursor = 0;
+  let previousEnd = 0;
+  return texts.map((text) => {
+    const count = [...text].filter((c) => !SILENT.test(c)).length;
+    const chars = spoken.slice(cursor, cursor + count);
+    if (!count || chars.length !== count) throw new MwError("VALIDATION", "文稿行无法匹配识音结果");
+    cursor += count;
+    const startMs = Math.max(previousEnd, (chars[0]?.startMs ?? 0) - 60);
+    const next = spoken[cursor]?.startMs;
+    const endMs = Math.max(
+      startMs + 1,
+      next === undefined ? (chars.at(-1)?.startMs ?? startMs) + 300 : next - 60,
+    );
+    let index = 0;
+    const charStartMs = [...text].map((c) => {
+      if (SILENT.test(c))
+        return Math.max(startMs, chars[Math.max(0, index - 1)]?.startMs ?? startMs);
+      return Math.max(startMs, chars[index++]?.startMs ?? startMs);
+    });
+    previousEnd = endMs;
+    return { text, startMs, endMs, charStartMs, split: false };
+  });
+}
+
 const SILENT = /^[\p{P}\p{S}\p{Z}\s]$/u;
 const norm = (c: string) => c.toLowerCase();
 

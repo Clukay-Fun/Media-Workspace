@@ -25,7 +25,13 @@ import {
 } from "../core/silence";
 import { AnimPresetName, charsPerLine, TextStyle } from "../core/text-style";
 import { frameToMs, msToFrame } from "../core/time";
-import { alignScript, normalizeScript, type ScriptDiff, segmentLines } from "../core/transcribe";
+import {
+  alignScript,
+  normalizeScript,
+  type ScriptDiff,
+  scriptLines,
+  segmentLines,
+} from "../core/transcribe";
 import { validate } from "../core/validate";
 import { PROJECT_FORMAT_VERSION } from "../core/version";
 import { overlayAssets, overlayBounds, TEMPLATE_NAMES, TEMPLATES } from "../templates";
@@ -808,6 +814,7 @@ export async function transcribeProject(
     script?: string;
     track?: string;
     maxChars?: number;
+    scriptLines?: boolean;
     mode?: "replace" | "append";
     baseRevision?: number;
     dryRun?: boolean;
@@ -850,7 +857,10 @@ export async function transcribeProject(
   if (normalized?.text.trim()) {
     ({ spoken, diffs } = alignScript(normalized.text, heard));
   }
-  const lines = segmentLines(spoken, regions, { maxChars });
+  if (o.scriptLines && !script?.trim()) throw new MwError("USAGE", "逐行模式需要文稿");
+  const lines = o.scriptLines
+    ? scriptLines(script as string, spoken)
+    : segmentLines(spoken, regions, { maxChars });
   if (lines.length === 0) throw new MwError("MEDIA", "没有识别出说话的声音", { path: a.path });
   const r = await applyToProject(dir, {
     ops: [

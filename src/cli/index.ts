@@ -419,6 +419,7 @@ cli
     "从原片识音出字幕：按停顿、标点、词边界断成一行一句；给文稿时按文稿校字，对不上的地方列出来",
   )
   .option("--script <file>", "文稿（纯文本，- = 从标准输入读）；不给时用工程里存过的 script.txt")
+  .option("--script-lines", "文稿每个非空行对应一条字幕")
   .option("--asset <id>", "识哪个素材，默认主轨第一段视频")
   .option("--max-chars <n>", "一行最多几个字（默认按字幕样式一行放得下的字数）")
   .option("--append", "加在原有字幕后面（默认清空原有字幕）")
@@ -431,6 +432,7 @@ cli
         proj: string,
         o: {
           script?: string;
+          scriptLines?: boolean;
           asset?: string;
           maxChars?: number;
           append?: boolean;
@@ -448,6 +450,7 @@ cli
         out(
           await transcribeProject(resolveProjectDir(proj), {
             ...(script === undefined ? {} : { script }),
+            scriptLines: Boolean(o.scriptLines),
             ...(o.asset === undefined ? {} : { asset: String(o.asset) }),
             ...(o.maxChars === undefined ? {} : { maxChars: Number(o.maxChars) }),
             mode: o.append ? "append" : "replace",
