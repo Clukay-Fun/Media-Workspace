@@ -282,7 +282,14 @@ export type Line = {
 };
 
 /** 文案定分条，口播额外内容按连续对齐片段处理。 */
-export function scriptLinesWithExtras(script: string, title: string, heard: Spoken[]) {
+export const DAILY_FILLER_CHARS = new Set([..."呃嗯啊哦噢额唉哎呀嘛吧呢哈"]);
+
+export function scriptLinesWithExtras(
+  script: string,
+  title: string,
+  heard: Spoken[],
+  options: { keepShortExtras?: boolean } = {},
+) {
   type Step = { t: "=" | "~" | "-" | "+"; i: number; j: number };
   let steps: Step[] = [];
   const { spoken, diffs } = alignScript(script, heard, (s) => {
@@ -311,6 +318,8 @@ export function scriptLinesWithExtras(script: string, title: string, heard: Spok
     cursor += length;
   }
   const ignored: { text: string; atMs: number }[] = [];
+  const spokenAdditions: { text: string; atMs: number; charStartMs: number[] }[] = [];
+  const droppedFillers: { text: string; atMs: number }[] = [];
   const extras: { text: string; atMs: number; source: string }[] = [];
   const similar = (a: string, b: string) => {
     const x = [...a.toLowerCase()];
@@ -343,7 +352,11 @@ export function scriptLinesWithExtras(script: string, title: string, heard: Spok
     }
     const text = chars.map((s) => s.c).join("");
     if (chars.length < 3) {
-      ignored.push({ text, atMs: chars[0]?.startMs ?? 0 });
+      const atMs = chars[0]?.startMs ?? 0;
+      if (options.keepShortExtras) {
+        if ([...text].every((c) => DAILY_FILLER_CHARS.has(c))) droppedFillers.push({ text, atMs });
+        else spokenAdditions.push({ text, atMs, charStartMs: chars.map((c) => c.startMs) });
+      } else ignored.push({ text, atMs });
       continue;
     }
     if (titleLines.length > 0 && similar(text, clean(titleLines.join(""))) >= 0.8) {
@@ -387,7 +400,7 @@ export function scriptLinesWithExtras(script: string, title: string, heard: Spok
     });
     return { text: c.text, startMs, endMs, charStartMs, split: false };
   });
-  return { lines, diffs, extras, ignored, missingLines };
+  return { lines, diffs, extras, ignored, missingLines, spokenAdditions, droppedFillers };
 }
 
 /** 断句的标点：顿号不断（「出发日期、集合地点」是一句） */

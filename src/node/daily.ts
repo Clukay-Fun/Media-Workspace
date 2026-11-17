@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { compile } from "../core/compile";
 import { normalizeCaptionPunctuation, splitDailyCaptions } from "../core/daily-captions";
 import { parseDailyBlocks, selectDailyBlock } from "../core/daily-script";
+import { insertShortSpoken } from "../core/daily-spoken";
 import { planDailyTemplate } from "../core/daily-template";
 import { Layout } from "../core/layout";
 import { frameToMs } from "../core/time";
@@ -125,6 +126,8 @@ export async function runDaily(options: Args) {
       failures: [] as unknown[],
       estimated: [] as unknown[],
       clippedByOutro: [] as unknown[],
+      spokenAdditions: [] as unknown[],
+      droppedFillers: [] as unknown[],
     };
   const started = Date.now();
   async function step<T>(name: string, fn: () => Promise<T>): Promise<T> {
@@ -265,6 +268,7 @@ export async function runDaily(options: Args) {
         asset: "mainasset",
         script: pre.block.bodyLines.join("\n"),
         scriptLinesHeard: true,
+        keepShortExtras: true,
         scriptTitle: pre.block.titleLines.join("\n"),
         layoutCaptionMaxChars: pre.layout.captionMaxChars ?? 16,
       });
@@ -273,6 +277,7 @@ export async function runDaily(options: Args) {
     });
     review.extras = recognized.extras ?? [];
     review.ignored = recognized.ignored ?? [];
+    review.droppedFillers = recognized.droppedFillers ?? [];
     review.missingLines = recognized.missingLines ?? [];
     record.review = review;
     await writeDailyRun(workDir, record);
@@ -342,8 +347,9 @@ export async function runDaily(options: Args) {
       const p = await loadProject(projectDir),
         track = p.tracks.find((t) => t.kind === "caption");
       if (!track || track.kind !== "caption") throw new Error("缺少字幕轨");
+      const inserted = insertShortSpoken(track.items, recognized.spokenAdditions ?? []);
       const words = dailyMeasureCandidates(
-        track.items.map((c) => normalizeCaptionPunctuation(c.text)),
+        [...track.items, ...inserted.captions].map((c) => normalizeCaptionPunctuation(c.text)),
       );
       const widths = await measureDailyWidths(words, {
         fontPath: pre.captionFont,
@@ -351,15 +357,37 @@ export async function runDaily(options: Args) {
         tempRoot: workDir,
       });
       const result = splitDailyCaptions({
-        captions: track.items,
+        captions: inserted.captions,
         measureWidth: (t) => widths.get(t) ?? NaN,
       });
+      const failedIds = new Set(result.failures.map((f) => f.id));
+      if (failedIds.size) {
+        const fallback = track.items.filter((c) => failedIds.has(c.id));
+        const restored = splitDailyCaptions({
+          captions: fallback,
+          measureWidth: (t) => widths.get(t) ?? NaN,
+        });
+        for (const cap of fallback) {
+          const idx = result.captions.findIndex((c) => c.id === cap.id);
+          const pieces = restored.captions.filter(
+            (c) => c.id === cap.id || c.id.startsWith(`${cap.id}-daily-`),
+          );
+          if (idx >= 0) result.captions.splice(idx, 1, ...pieces);
+        }
+      }
+      review.spokenAdditions = inserted.applied.map((a) => ({
+        ...a,
+        reverted: failedIds.has(a.targetId),
+      }));
       review.shortCues = result.shortCues;
       review.failures = result.failures;
       review.estimated = result.estimated;
       record.review = review;
       await writeDailyRun(workDir, record);
-      if (!result.failures.length)
+      if (
+        !result.failures.length ||
+        result.failures.every((f) => inserted.applied.some((a) => a.targetId === f.id))
+      )
         await applyToProject(projectDir, {
           baseRevision: p.revision,
           source: "cli",
@@ -412,6 +440,65 @@ export async function runDaily(options: Args) {
       checks.push(...lint.issues.filter((x) => x.code === "SPEED_NOT_LAYOUT"));
       warnings.push(...lint.issues.filter((x) => x.code !== "SPEED_NOT_LAYOUT"));
       const tl = compile(p);
+      const capTrack = p.tracks.find((t) => t.kind === "caption");
+      if (capTrack?.kind === "caption") {
+        const originalItems = capTrack.items;
+        const locate = (atMs: number) => {
+          const probe = structuredClone(p);
+          const track = probe.tracks.find((t) => t.kind === "caption");
+          if (!track || track.kind !== "caption" || !originalItems[0]) return null;
+          track.items = [
+            {
+              ...originalItems[0],
+              id: "spoken-probe",
+              startMs: atMs,
+              endMs: atMs + 1000,
+              text: "测",
+              charStartMs: [atMs],
+              highlights: [],
+            },
+          ];
+          const item = compile(probe).captions.find((c) => c.id === "spoken-probe");
+          return item ? Math.round(frameToMs(item.from, tl.fps)) : null;
+        };
+        review.spokenAdditions = (
+          review.spokenAdditions as {
+            text: string;
+            atMs: number;
+            targetId: string;
+            reverted: boolean;
+            estimated: boolean;
+            charStartMs: number[];
+          }[]
+        ).map((a) => {
+          const timelineMs = locate(a.atMs);
+          const candidates = split.captions.filter(
+            (c) => c.id === a.targetId || c.id.startsWith(`${a.targetId}-daily-`),
+          );
+          const affected = candidates.map((c) => {
+            const i = split.captions.indexOf(c);
+            const actual = tl.captions[i];
+            return {
+              number: i + 1,
+              text: c.text,
+              startMs: actual ? Math.round(frameToMs(actual.from, tl.fps)) : null,
+            };
+          });
+          const matched = affected.find((c) => c.text.includes(a.text)) ?? affected[0];
+          return {
+            text: a.text,
+            sourceMs: a.atMs,
+            timelineMs,
+            captionNumber: matched?.number ?? null,
+            captions: affected,
+            estimated: a.estimated,
+            reverted: a.reverted,
+          };
+        });
+        review.droppedFillers = (review.droppedFillers as { text: string; atMs: number }[]).map(
+          (f) => ({ text: f.text, sourceMs: f.atMs, timelineMs: locate(f.atMs) }),
+        );
+      }
       const clipped = clippedByOutro(tl);
       warnings.push(...clipped);
       review.clippedByOutro.push(...clipped);

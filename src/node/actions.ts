@@ -817,6 +817,7 @@ export async function transcribeProject(
     maxChars?: number;
     scriptLines?: boolean;
     scriptLinesHeard?: boolean;
+    keepShortExtras?: boolean;
     scriptTitle?: string;
     layoutCaptionMaxChars?: number;
     mode?: "replace" | "append";
@@ -867,7 +868,9 @@ export async function transcribeProject(
   if ((o.scriptLines || o.scriptLinesHeard) && !script?.trim())
     throw new MwError("USAGE", "逐行模式需要文稿");
   const reconciled = o.scriptLinesHeard
-    ? scriptLinesWithExtras(script as string, o.scriptTitle ?? "", heard)
+    ? scriptLinesWithExtras(script as string, o.scriptTitle ?? "", heard, {
+        keepShortExtras: o.keepShortExtras,
+      })
     : null;
   const lines = reconciled
     ? reconciled.lines
@@ -904,6 +907,12 @@ export async function transcribeProject(
           extras: reconciled.extras,
           ignored: reconciled.ignored,
           missingLines: reconciled.missingLines,
+          ...(o.keepShortExtras
+            ? {
+                spokenAdditions: reconciled.spokenAdditions,
+                droppedFillers: reconciled.droppedFillers,
+              }
+            : {}),
         }
       : {}),
     // fixed 是识音认错、已经按文稿改的字；missing / extra 要用户看一下（漏读、多读、改口）
