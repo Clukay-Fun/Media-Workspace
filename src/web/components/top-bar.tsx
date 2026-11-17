@@ -3,13 +3,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
 import { Icon } from "./icons";
 
+function displayProjectName(item: { name: string; daily?: boolean }) {
+  return item.daily ? item.name.replace(/ · 待审$/, "") : item.name;
+}
+
 /** 顶栏只承担工程切换、打开素材库和导出。 */
 export function TopBar() {
   const project = useStore((s) => s.project);
   const name = useStore((s) => s.name);
   const projectId = useStore((s) => s.projectId);
   const projects = useStore((s) => s.projects);
-  const displayName = projects.find((item) => item.id === projectId)?.name ?? name;
+  const activeProject = projects.find((item) => item.id === projectId);
+  const displayName = activeProject ? displayProjectName(activeProject) : name;
   const switchTarget = useStore((s) => s.switchTarget);
   const requestProjectSwitch = useStore((s) => s.requestProjectSwitch);
   const resolveProjectSwitch = useStore((s) => s.resolveProjectSwitch);
@@ -112,8 +117,7 @@ export function TopBar() {
                       requestProjectSwitch(item.id);
                     }}
                   >
-                    <span>{item.name}</span>
-                    <small>rev {item.revision}</small>
+                    <span title={displayProjectName(item)}>{displayProjectName(item)}</span>
                   </button>
                 ))}
                 {filtered.length === 0 && <p>没有匹配的工程</p>}

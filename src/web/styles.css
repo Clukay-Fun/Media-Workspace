@@ -459,7 +459,7 @@ textarea:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  max-width: min(360px, 100%);
+  max-width: min(460px, 100%);
   padding: 2px 7px 2px 0;
   border-radius: var(--radius);
 }
@@ -482,7 +482,7 @@ textarea:focus-visible {
   z-index: 30;
   top: calc(100% + 6px);
   left: 0;
-  width: min(340px, calc(100vw - 24px));
+  width: min(460px, calc(100vw - 24px));
   padding: 8px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
@@ -516,6 +516,13 @@ textarea:focus-visible {
   padding: 5px 9px;
   border-radius: var(--radius);
   text-align: left;
+}
+
+.project-switcher-list button span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .project-switcher-list button:hover,
