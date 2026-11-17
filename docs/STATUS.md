@@ -4,4 +4,4 @@
 
 | 事项 | 谁在做 | 目录 / 分支 | 状态 | 下一步 |
 |---|---|---|---|---|
-| T5 今日字幕与标题 lint 窄修 | Codex | feat/daily-lint（独立 worktree） | 进行中 | 调整 lint 与测试；不合并、不推送 |
+| T6 今日视频引擎与命令 | Codex | feat/daily-engine（独立 worktree） | 进行中 | 串接状态机与隔离验证；不合并、不推送 |
