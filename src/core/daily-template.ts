@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Op } from "./ops";
 import { BUILTIN_STYLES } from "./presets";
 import type { Project } from "./schema";
-import { Canvas, Transition } from "./schema";
+import { Canvas, Outro } from "./schema";
 import { Color, TextStyle } from "./text-style";
 
 const Band = z.strictObject({ color: Color, top: z.number(), height: z.number().positive() });
@@ -18,16 +18,43 @@ export const DailyTemplate = z.strictObject({
   }),
   coverFit: z.strictObject({ stepPx: z.number().positive(), minPx: z.number().positive() }),
   trim: z.strictObject({
-    startMs: z.number().int().nonnegative(),
-    endMs: z.number().int().nonnegative(),
+    mode: z.literal("edges"),
+    leadMs: z.number().int().nonnegative().nullable(),
+    tailMs: z.number().int().nonnegative().nullable(),
   }),
-  outro: z.strictObject({ transitionIn: Transition, gainDb: z.number().min(-60).max(20) }),
+  outro: z.strictObject({
+    enabled: z.literal(true),
+    source: z.literal("account-outro-json"),
+    maxCount: z.literal(1),
+  }),
   delivery: z.strictObject({
     directoryTemplate: z.string().min(1),
-    videoExt: z.string().min(1),
-    coverExt: z.string().min(1),
-    subtitleExt: z.string().min(1),
+    workDirectoryTemplate: z.string().min(1),
+    filenameTemplate: z.literal("{directoryName}{extension}"),
+    workFiles: z.tuple([
+      z.literal("project"),
+      z.literal("logs"),
+      z.literal("report"),
+      z.literal("cover-png"),
+    ]),
+    overwriteExisting: z.literal(false),
+    videoExt: z.literal(".mp4"),
+    coverExt: z.literal(".jpg"),
+    subtitleExt: z.literal(".srt"),
+    cover: z.strictObject({
+      width: z.literal(1080),
+      height: z.literal(1920),
+      source: z.literal("work-png"),
+      ffmpegQuality: z.literal(2),
+    }),
+    subtitle: z.strictObject({
+      encoding: z.literal("utf-8"),
+      punctuation: z.literal("only-enumeration-comma"),
+      timeline: z.literal("final-with-cover-offset"),
+      scope: z.literal("main-video-only"),
+    }),
   }),
+  steps: z.tuple([z.literal("export-cover-from-untrimmed-timeline"), z.literal("trim-edges")]),
   speed: z.literal(1),
 });
 export type DailyTemplate = z.infer<typeof DailyTemplate>;
@@ -68,16 +95,36 @@ export const DEFAULT_DAILY_TEMPLATE: DailyTemplate = DailyTemplate.parse({
   coverBand: { color: "#00000099", top: 1068, height: 360 },
   captions: { maxChars: 9, maxWidth: 840 },
   coverFit: { stepPx: 4, minPx: 96 },
-  trim: { startMs: 0, endMs: 0 },
-  outro: { transitionIn: { type: "fade", durationMs: 300 }, gainDb: 0 },
+  trim: { mode: "edges", leadMs: null, tailMs: null },
+  outro: { enabled: true, source: "account-outro-json", maxCount: 1 },
   delivery: {
-    directoryTemplate: "{date}",
+    directoryTemplate: "/Users/clukay/Desktop/原片/{date}-{title}",
+    workDirectoryTemplate: "~/MediaWorkspace/runs/{date}-{timestamp}",
+    filenameTemplate: "{directoryName}{extension}",
+    workFiles: ["project", "logs", "report", "cover-png"],
+    overwriteExisting: false,
     videoExt: ".mp4",
-    coverExt: ".png",
+    coverExt: ".jpg",
     subtitleExt: ".srt",
+    cover: { width: 1080, height: 1920, source: "work-png", ffmpegQuality: 2 },
+    subtitle: {
+      encoding: "utf-8",
+      punctuation: "only-enumeration-comma",
+      timeline: "final-with-cover-offset",
+      scope: "main-video-only",
+    },
   },
+  steps: ["export-cover-from-untrimmed-timeline", "trim-edges"],
   speed: 1,
 });
+
+/** 日期与两行标题构成交付名称，仅去除路径不允许的字符。 */
+export function dailyDeliveryName(date: string, titleLines: readonly [string, string]): string {
+  if (!/^\d{8}$/.test(date)) throw new Error("日期必须是八位数字");
+  const title = titleLines.join("").replace(/[:/\\\x00-\x1f\x7f-\x9f]/g, "");
+  if (!title) throw new Error("标题去除路径非法字符后为空");
+  return `${date}-${title}`;
+}
 
 /** 由调用方提供字体实测宽度；最小字号仍放不下时明确报错。 */
 export function fitDailyCoverFont(
@@ -103,7 +150,7 @@ export function planDailyTemplate(
   options: {
     titleLines: [string, string];
     coverAtMs: number;
-    outroAsset?: string;
+    outro?: z.infer<typeof Outro>;
     coverFontSize?: number;
   },
 ): Op[] {
@@ -154,7 +201,6 @@ export function planDailyTemplate(
       },
     },
   ];
-  if (options.outroAsset)
-    ops.push({ op: "outro.set", outro: { asset: options.outroAsset, ...template.outro } });
+  if (options.outro) ops.push({ op: "outro.set", outro: options.outro });
   return ops;
 }

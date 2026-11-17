@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  DailyTemplate,
   DEFAULT_DAILY_TEMPLATE,
+  dailyDeliveryName,
   fitDailyCoverFont,
   planDailyTemplate,
 } from "../core/daily-template";
@@ -89,16 +91,59 @@ describe("每日模板", () => {
       coverBand: { color: "#00000099", top: 1068, height: 360 },
       captions: { maxChars: 9, maxWidth: 840 },
       coverFit: { stepPx: 4, minPx: 96 },
-      trim: { startMs: 0, endMs: 0 },
-      outro: { transitionIn: { type: "fade", durationMs: 300 }, gainDb: 0 },
+      trim: { mode: "edges", leadMs: null, tailMs: null },
+      outro: { enabled: true, source: "account-outro-json", maxCount: 1 },
       delivery: {
-        directoryTemplate: "{date}",
+        directoryTemplate: "/Users/clukay/Desktop/原片/{date}-{title}",
+        workDirectoryTemplate: "~/MediaWorkspace/runs/{date}-{timestamp}",
+        filenameTemplate: "{directoryName}{extension}",
+        workFiles: ["project", "logs", "report", "cover-png"],
+        overwriteExisting: false,
         videoExt: ".mp4",
-        coverExt: ".png",
+        coverExt: ".jpg",
         subtitleExt: ".srt",
+        cover: { width: 1080, height: 1920, source: "work-png", ffmpegQuality: 2 },
+        subtitle: {
+          encoding: "utf-8",
+          punctuation: "only-enumeration-comma",
+          timeline: "final-with-cover-offset",
+          scope: "main-video-only",
+        },
       },
+      steps: ["export-cover-from-untrimmed-timeline", "trim-edges"],
       speed: 1,
     });
+  });
+  it("交付名称拼接标题并仅去除路径非法字符", () => {
+    expect(dailyDeliveryName("20261117", ["股权转让或分红的钱", "可以汇出吗"])).toBe(
+      "20261117-股权转让或分红的钱可以汇出吗",
+    );
+    expect(dailyDeliveryName("20261117", ["保留 空格、标点/斜线", "和\\反斜线:冒号\n控制"])).toBe(
+      "20261117-保留 空格、标点斜线和反斜线冒号控制",
+    );
+    expect(dailyDeliveryName("20261117", ["保留?*<>|", "标点"])).toBe("20261117-保留?*<>|标点");
+    expect(() => dailyDeliveryName("20261117", ["/", ":"])).toThrow();
+  });
+  it("头尾留量可显式配置，片尾操作使用调用方提供的账号配置", async () => {
+    expect(
+      DailyTemplate.parse({
+        ...DEFAULT_DAILY_TEMPLATE,
+        trim: { mode: "edges", leadMs: 100, tailMs: 250 },
+      }).trim,
+    ).toEqual({ mode: "edges", leadMs: 100, tailMs: 250 });
+    const root = await mkdtemp(join(tmpdir(), "mw-daily-outro-"));
+    const project = await initProject(join(root, "test.mwproj"));
+    const outro = {
+      asset: "account-outro",
+      transitionIn: { type: "fade" as const, durationMs: 300 },
+      gainDb: -2,
+    };
+    const ops = planDailyTemplate(project, DEFAULT_DAILY_TEMPLATE, {
+      titleLines: ["一", "二"],
+      coverAtMs: 0,
+      outro,
+    });
+    expect(ops.filter((op) => op.op === "outro.set")).toEqual([{ op: "outro.set", outro }]);
   });
   it("封面超宽时逐次缩小，最小字号仍超宽则报错", () => {
     const tried: number[] = [];
