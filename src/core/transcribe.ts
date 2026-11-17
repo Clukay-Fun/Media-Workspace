@@ -432,6 +432,26 @@ function singleCharWords(text: string): Set<number> {
   return out;
 }
 
+/** 共用断点候选和代价；pauseAfter 返回断点前一个字之后的停顿。 */
+export function captionBreakScores(
+  text: string,
+  pauseAfter: (k: number) => number,
+  punctuationAfter: (k: number) => string = () => "",
+) {
+  const words = wordBreaks(text);
+  const singles = singleCharWords(text);
+  const chars = [...text];
+  return [...words]
+    .filter((k) => k > 0 && k < chars.length)
+    .map((k) => {
+      const pause = Math.min(pauseAfter(k - 1), 600) / 600;
+      const list = punctuationAfter(k - 1).includes("、") ? 0.3 : 0;
+      const good = LINE_START.test(chars.slice(k).join("")) ? 0.35 : 0;
+      const weak = singles.has(k - 1) && singles.has(k) ? 0.1 : 0;
+      return { at: k, cost: -pause * 0.3 + list - good + weak };
+    });
+}
+
 /**
  * 断成一行一句的字幕：有标点（来自文稿）时在断句标点处断开，停顿只用来挑切点；
  * 没有标点（只有识音）时在停顿处断开。一句超过 maxChars 时在词边界上再切，优先切在两边字数接近、
@@ -489,18 +509,13 @@ export function segmentLines(
       .slice(a, b)
       .map((s) => s.c)
       .join("");
-    const words = wordBreaks(text);
-    const singles = singleCharWords(text);
-    const cands = [...words].filter((k) => k > 0 && k < len);
-    /** 在第 k 个字之后断开的代价：停顿越长越好；顿号连起来的并列不拆开；连词、副词前面断最顺；
-     * 两边都是单字的地方多半是分词没认出来的词，尽量不断 */
-    const breakCost = (k: number) => {
-      const pause = Math.min(pauseAfter(a + k - 1), 600) / 600;
-      const list = spoken[a + k - 1]?.punct.includes("、") ? 0.3 : 0;
-      const good = LINE_START.test([...text].slice(k).join("")) ? 0.35 : 0;
-      const weak = singles.has(k - 1) && singles.has(k) ? 0.1 : 0;
-      return -pause * 0.3 + list - good + weak;
-    };
+    const scored = captionBreakScores(
+      text,
+      (k) => pauseAfter(a + k),
+      (k) => spoken[a + k]?.punct ?? "",
+    );
+    const cands = scored.map((item) => item.at);
+    const breakCost = (k: number) => scored.find((item) => item.at === k)?.cost ?? 0;
     let best: number[] | null = null;
     let bestCost = Number.POSITIVE_INFINITY;
     for (let n = 2; n <= len && !best; n++) {

@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import { normalizeCaptionPunctuation, splitDailyCaptions } from "./daily-captions";
+import { planSplit } from "./edit";
+import { applyOps } from "./ops";
+import { type Caption, Project } from "./schema";
+
+const caption = (text: string, times = true): Caption => ({
+  id: "s1",
+  asset: "a",
+  text,
+  startMs: 1000,
+  endMs: 4000,
+  highlights: [],
+  ...(times ? { charStartMs: [...text].map((_, i) => 1100 + i * 80) } : {}),
+});
+const width = (s: string) => [...s].length * 90;
+describe("今日字幕", () => {
+  it("清理标点、保留顿号和英文单词空格", () => {
+    expect(normalizeCaptionPunctuation("你好， 世界！A B（测试）……甲、乙～")).toBe(
+      "你好世界A B测试甲、乙",
+    );
+  });
+  it("保留非标点字符并正确处理重复词指定高亮", () => {
+    expect(normalizeCaptionPunctuation("价格+10😀，收益～")).toBe("价格+10😀收益");
+    const c = caption("甲乙甲乙甲乙甲乙甲乙");
+    c.highlights = [{ text: "甲乙", nth: 3 }];
+    const result = splitDailyCaptions({ captions: [c], measureWidth: width });
+    expect(result.failures).toEqual([]);
+    expect(result.captions.flatMap((item) => item.highlights).map((h) => h.text)).toEqual(["甲乙"]);
+  });
+  it("采用词边界自然分割并与 caption.split 时间、文字一致", () => {
+    const c = caption("最好是把材料认真梳理一遍");
+    const result = splitDailyCaptions({ captions: [c], measureWidth: width });
+    expect(result.captions.map((v) => v.text)).toEqual(["最好是把材料", "认真梳理一遍"]);
+    const p = Project.parse({
+      version: 9,
+      revision: 0,
+      canvas: {},
+      assets: { a: { kind: "video", path: "/synthetic" } },
+      tracks: [
+        {
+          id: "main",
+          kind: "video",
+          main: true,
+          items: [{ id: "clip", type: "clip", asset: "a", inMs: 0, outMs: 5000 }],
+        },
+        { id: "cap", kind: "caption", items: [c] },
+      ],
+    });
+    const plan = planSplit(p, { id: c.id, atMs: c.charStartMs?.[6] ?? 0 });
+    expect(plan.ops).toEqual([{ op: "caption.split", id: c.id, at: 6, atMs: c.charStartMs?.[6] }]);
+    const actual = applyOps(p, plan.ops).project.tracks[1];
+    if (!actual || actual.kind !== "caption") throw Error();
+    expect(
+      result.captions.map(({ text, startMs, endMs, charStartMs }) => ({
+        text,
+        startMs,
+        endMs,
+        charStartMs,
+      })),
+    ).toEqual(
+      actual.items.map(({ text, startMs, endMs, charStartMs }) => ({
+        text,
+        startMs,
+        endMs,
+        charStartMs,
+      })),
+    );
+  });
+  it("跨断点高亮按覆盖字符裁剪到两屏", () => {
+    const c = caption("甲乙丙丁戊己庚辛壬癸");
+    c.highlights = [{ text: "丙丁戊己庚辛" }];
+    const r = splitDailyCaptions({ captions: [c], measureWidth: width });
+    expect(r.failures).toEqual([]);
+    expect(r.captions.map((c) => c.highlights.map((h) => h.text))).toEqual([
+      ["丙丁"],
+      ["戊己庚辛"],
+    ]);
+  });
+  it.each([10, 19, 28])("%i 字合法分屏且文字与时间守恒", (n) => {
+    const c = caption(
+      "这是一个关于企业财产转移业务咨询的完整中文测试句子用于检验自然断句".slice(0, n),
+    );
+    const r = splitDailyCaptions({ captions: [c], measureWidth: width });
+    expect(r.failures).toEqual([]);
+    expect(r.captions.map((x) => x.text).join("")).toBe(c.text);
+    for (const v of r.captions) {
+      expect([...v.text].length).toBeGreaterThanOrEqual(3);
+      expect([...v.text].length).toBeLessThanOrEqual(9);
+      expect(width(v.text)).toBeLessThanOrEqual(840);
+      expect(v.charStartMs?.length).toBe([...v.text].length);
+      expect(v.charStartMs).toEqual([...v.charStartMs!].sort((a, b) => a - b));
+    }
+  });
+  it("顿号不作为分条点，也不在顿号两侧切开", () => {
+    const c = caption("这是甲乙丙、还有丁戊己庚辛");
+    const r = splitDailyCaptions({ captions: [c], measureWidth: width });
+    expect(r.failures).toEqual([]);
+    expect(r.captions.map((item) => item.text).join("")).toBe(c.text);
+    for (const item of r.captions) {
+      expect(item.text.startsWith("、")).toBe(false);
+      expect(item.text.endsWith("、")).toBe(false);
+    }
+  });
+  it("无逐字时间时按比例估计并提示", () => {
+    const c = caption("最好是把材料认真梳理一遍", false);
+    const r = splitDailyCaptions({ captions: [c], measureWidth: width });
+    expect(r.estimated).toEqual([{ id: "s1" }]);
+    expect(r.captions[0]?.endMs).toBe(2500);
+    expect(r.captions[1]?.startMs).toBe(2500);
+  });
+  it("独立短句提示，不可拆的英文长词返回失败且保留原文", () => {
+    const a = caption("好的"),
+      b = { ...caption("supercalifragilistic"), id: "s2" };
+    const r = splitDailyCaptions({ captions: [a, b], measureWidth: width });
+    expect(r.shortCues).toEqual([{ id: "s1", text: "好的" }]);
+    expect(r.failures.map((x) => x.id)).toEqual(["s2"]);
+    expect(r.captions.at(-1)?.text).toBe(b.text);
+  });
+  it("实际度量可使九字符英文分屏", () => {
+    const c = caption("ABC DEF G");
+    const r = splitDailyCaptions({ captions: [c], measureWidth: (s) => [...s].length * 100 });
+    expect(r.captions.map((c) => c.text).join("")).toBe(c.text);
+    expect(r.captions.length).toBeGreaterThan(1);
+  });
+  it("标点分条后同步文字、高亮与时间", () => {
+    const c = caption("你好，世界、朋友！再见大家");
+    c.highlights = [{ text: "好，世界" }];
+    const r = splitDailyCaptions({ captions: [c], measureWidth: width, minPiece: 2 });
+    expect(r.failures).toEqual([]);
+    expect(r.captions.map((x) => x.text)).toEqual(["你好", "世界、朋友", "再见大家"]);
+    expect(r.captions.flatMap((x) => x.highlights.map((h) => h.text))).toEqual(["好", "世界"]);
+    expect(r.captions.every((x) => x.charStartMs?.length === [...x.text].length)).toBe(true);
+  });
+});
