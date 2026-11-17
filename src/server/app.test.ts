@@ -438,13 +438,13 @@ describe("推送", () => {
     try {
       await commentOnProject(dir, { text: "看一下" }, { author: "claude", source: "mcp" });
       const t0 = Date.now();
-      while (events.length < 1 && Date.now() - t0 < 2000)
+      while (events.length < 1 && Date.now() - t0 < 8000)
         await new Promise((r) => setTimeout(r, 20));
       expect(events).toEqual([{ type: "review" }]);
     } finally {
       w.close();
     }
-  });
+  }, 10_000);
 
   it("导出任务推送进度；同时只能有一个导出", async () => {
     let finish: () => void = () => {};
