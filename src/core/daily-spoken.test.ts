@@ -92,3 +92,12 @@ it("后句超过 800ms 时保留原就近行为", () => {
   );
   expect(r.captions[0]?.text).toBe("中国国籍那你");
 });
+
+it("报告记录插入后实际使用的逐字时间", () => {
+  const result = insertShortSpoken(
+    [cap("p", "前文", 1000), cap("n", "后文", 2000)],
+    [{ text: "那", atMs: 1400, charStartMs: [1000] }],
+  );
+  expect(result.applied[0]?.charStartMs).toEqual([1250]);
+  expect(result.applied[0]?.estimated).toBe(true);
+});

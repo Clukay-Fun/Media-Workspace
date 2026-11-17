@@ -107,7 +107,7 @@ export function insertShortSpoken(captions: readonly Caption[], additions: reado
     cap.startMs = Math.min(cap.startMs, times[0] ?? cap.startMs);
     cap.endMs = Math.max(cap.endMs, (times.at(-1) ?? cap.endMs - 1) + 1);
     cap.highlights = highlights;
-    applied.push({ ...addition, targetId: cap.id, estimated });
+    applied.push({ ...addition, charStartMs: times, targetId: cap.id, estimated });
   }
   return { captions: result, applied };
 }

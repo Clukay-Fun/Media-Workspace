@@ -263,3 +263,63 @@ it("已有 run 的替换标志交给交付层", async () => {
   await exportDaily(result.workDir, { deliverRoot: x.dest, replace: true });
   expect(state.replace).toBe(true);
 });
+it("补入口播报告与实际编译字幕的时间范围一致", async () => {
+  const x = await setup();
+  const transcribe = vi.fn(async (dir: string) => {
+    const p = await loadProject(dir);
+    await applyToProject(dir, {
+      baseRevision: p.revision,
+      source: "cli",
+      actor: "test",
+      ops: [
+        {
+          op: "caption.add",
+          track: "captions",
+          mode: "replace",
+          items: [
+            {
+              asset: "mainasset",
+              startMs: 100,
+              endMs: 400,
+              text: "前文",
+              highlights: [],
+              charStartMs: [100, 200],
+            },
+            {
+              asset: "mainasset",
+              startMs: 500,
+              endMs: 800,
+              text: "后文",
+              highlights: [],
+              charStartMs: [500, 600],
+            },
+          ],
+        },
+      ],
+    });
+    return {
+      speechEndMs: 800,
+      extras: [],
+      ignored: [],
+      missingLines: [],
+      spokenAdditions: [{ text: "那", atMs: 450, charStartMs: [450] }],
+    };
+  });
+  const result = await runDaily({
+    date: "20261117",
+    videoPath: x.file,
+    scriptText: script,
+    deps: { transcribe: transcribe as never },
+  });
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw Error(result.message);
+  const a = result.review.spokenAdditions[0] as {
+    timelineMs: number;
+    captionNumber: number;
+    captions: { number: number; startMs: number; endMs: number }[];
+  };
+  const matched = a.captions.find((c) => c.number === a.captionNumber);
+  expect(matched).toBeDefined();
+  expect(a.timelineMs).toBeGreaterThanOrEqual(matched!.startMs);
+  expect(a.timelineMs).toBeLessThan(matched!.endMs);
+});

@@ -922,7 +922,7 @@ cli
           else
             for (const item of result)
               process.stdout.write(
-                `${item.date} ${item.titleLines.join(" / ")} 视频${item.videoExists ? "有" : "无"} ${item.status} ${item.runDir ?? ""}\n`,
+                `${item.date} ${item.titleLines.join(" / ")} 视频${item.videoExists ? "有" : "无"} ${item.status}${item.delivered && item.runDir ? "（成品已存在）" : ""} ${item.runDir ?? ""}\n`,
               );
           return;
         }

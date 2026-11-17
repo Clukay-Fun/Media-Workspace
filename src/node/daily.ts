@@ -379,28 +379,26 @@ export async function runDaily(options: Args) {
         ...a,
         reverted: failedIds.has(a.targetId),
       }));
+      for (const failure of result.failures)
+        warnings.push(`字幕 ${failure.id} 分屏失败：${failure.reason}，需要人工处理`);
       review.shortCues = result.shortCues;
       review.failures = result.failures;
       review.estimated = result.estimated;
       record.review = review;
       await writeDailyRun(workDir, record);
-      if (
-        !result.failures.length ||
-        result.failures.every((f) => inserted.applied.some((a) => a.targetId === f.id))
-      )
-        await applyToProject(projectDir, {
-          baseRevision: p.revision,
-          source: "cli",
-          actor: "daily",
-          ops: [
-            {
-              op: "caption.add",
-              track: track.id,
-              mode: "replace",
-              items: result.captions.map(({ id: _id, ...c }) => c),
-            },
-          ],
-        });
+      await applyToProject(projectDir, {
+        baseRevision: p.revision,
+        source: "cli",
+        actor: "daily",
+        ops: [
+          {
+            op: "caption.add",
+            track: track.id,
+            mode: "replace",
+            items: result.captions.map(({ id: _id, ...c }) => c),
+          },
+        ],
+      });
       return result;
     });
     await step("片尾", async () => {
@@ -471,26 +469,53 @@ export async function runDaily(options: Args) {
             charStartMs: number[];
           }[]
         ).map((a) => {
-          const timelineMs = locate(a.atMs);
+          const sourceTime = a.charStartMs[0] ?? a.atMs;
+          const approximateMs = a.reverted ? null : locate(sourceTime);
           const candidates = split.captions.filter(
             (c) => c.id === a.targetId || c.id.startsWith(`${a.targetId}-daily-`),
           );
           const affected = candidates.map((c) => {
             const i = split.captions.indexOf(c);
-            const actual = tl.captions[i];
+            const id = originalItems[i]?.id;
+            const actual = tl.captions.find((item) => item.id === id);
+            const chars = [...c.text];
+            const term = [...a.text];
+            const offset = chars.findIndex(
+              (_, pos) =>
+                chars.slice(pos, pos + term.length).join("") === a.text &&
+                c.charStartMs?.[pos] === sourceTime,
+            );
+            const relative = offset >= 0 ? actual?.charStartMs?.[offset] : null;
             return {
               number: i + 1,
               text: c.text,
+              wordMs:
+                actual && relative != null
+                  ? Math.round(frameToMs(actual.from, tl.fps) + relative)
+                  : null,
               startMs: actual ? Math.round(frameToMs(actual.from, tl.fps)) : null,
+              endMs: actual
+                ? Math.round(frameToMs(actual.from + actual.durationInFrames, tl.fps))
+                : null,
             };
           });
-          const matched = affected.find((c) => c.text.includes(a.text)) ?? affected[0];
+          const matched = affected.find(
+            (c) =>
+              c.text.includes(a.text) &&
+              c.wordMs !== null &&
+              c.startMs !== null &&
+              c.endMs !== null &&
+              c.startMs <= c.wordMs &&
+              c.wordMs < c.endMs,
+          );
+          if (!a.reverted && !matched)
+            warnings.push(`补入口播「${a.text}」无法定位到实际字幕，需人工核对`);
           return {
             text: a.text,
             sourceMs: a.atMs,
-            timelineMs,
+            timelineMs: matched?.wordMs ?? approximateMs,
             captionNumber: matched?.number ?? null,
-            captions: affected,
+            captions: affected.map(({ wordMs: _wordMs, ...caption }) => caption),
             estimated: a.estimated,
             reverted: a.reverted,
           };

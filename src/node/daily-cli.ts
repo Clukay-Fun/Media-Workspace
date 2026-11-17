@@ -4,6 +4,7 @@ import { mkdir, open, readdir, readFile, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
+import { checkDeliveryFiles, deliveryName } from "../core/daily-checks";
 import { parseDailyBlocks } from "../core/daily-script";
 import { exportDaily, runDaily } from "./daily";
 import { readDailyRun } from "./daily-runs";
@@ -43,11 +44,20 @@ export async function listDaily() {
   return Promise.all(
     blocks.map(async (b) => {
       const run = await recentDailyRun(b.date);
+      const name = deliveryName(b.date, b.titleLines);
+      const files = await readdir(join(folder, name), { withFileTypes: true }).catch(() => []);
+      const delivered =
+        files.every((file) => file.isFile()) &&
+        checkDeliveryFiles(
+          name,
+          files.map((file) => file.name),
+        );
       return {
         date: b.date,
         titleLines: b.titleLines,
         videoExists: existsSync(join(folder, `${b.date}.mp4`)),
-        status: run?.record.status ?? "待生成",
+        status: run?.record.status ?? (delivered ? "已交付" : "待生成"),
+        delivered,
         runDir: run?.path ?? null,
       };
     }),
