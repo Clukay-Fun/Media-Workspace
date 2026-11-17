@@ -4,4 +4,4 @@
 
 | 事项 | 谁在做 | 目录 / 分支 | 状态 | 下一步 |
 |---|---|---|---|---|
-| T1 今日视频文案解析与固定模板 | Codex | feat/daily-template（独立 worktree） | 进行中 | 实现与单测；不合并、不推送 |
+| T2 今日视频字幕清理与分屏 | Codex | feat/daily-captions（独立 worktree） | 进行中 | 实现纯函数与单测；不合并、不推送 |
