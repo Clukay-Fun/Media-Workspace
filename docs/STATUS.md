@@ -7,3 +7,4 @@
 | T6b 每日视频尾部与断句修正 | Codex | feat/daily-engine-fix（独立 worktree） | 进行中 | 修正并隔离验证；不合并、不推送 |
 | T7 每日字幕补入口播短词 | Codex | feat/daily-extras（独立 worktree） | 进行中 | 实现并验证；不合并、不推送 |
 | T8-lite 每日命令与批量生成 | Codex | feat/daily-cli（独立 worktree） | 进行中 | 实现命令并生成工程；不合并、不推送 |
+| T8a 每日工程工作台 | Codex | feat/daily-cli（独立 worktree） | 进行中 | 工程列表、快捷键与三件套导出；不合并、不推送 |
