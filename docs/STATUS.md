@@ -5,3 +5,4 @@
 | 事项 | 谁在做 | 目录 / 分支 | 状态 | 下一步 |
 |---|---|---|---|---|
 | T6b 每日视频尾部与断句修正 | Codex | feat/daily-engine-fix（独立 worktree） | 进行中 | 修正并隔离验证；不合并、不推送 |
+| T7 每日字幕补入口播短词 | Codex | feat/daily-extras（独立 worktree） | 进行中 | 实现并验证；不合并、不推送 |
