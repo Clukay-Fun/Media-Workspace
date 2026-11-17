@@ -17,6 +17,13 @@ export function insertShortSpoken(captions: readonly Caption[], additions: reado
     const before = result.findLastIndex((c) => c.endMs <= targetTime);
     const after = result.findIndex((c) => c.startMs > targetTime);
     let index = inside;
+    const next = result.findIndex((c) => c.startMs > targetTime);
+    if (
+      /^(那|那你|那么|然后|所以)$/u.test(addition.text) &&
+      next >= 0 &&
+      result[next]!.startMs - targetTime <= 800
+    )
+      index = next;
     if (index < 0) {
       if (before < 0) index = after;
       else if (after < 0) index = before;
@@ -26,6 +33,11 @@ export function insertShortSpoken(captions: readonly Caption[], additions: reado
     }
     if (index < 0) continue;
     const cap = result[index]!;
+    if (index === next && inside >= 0 && inside !== index && result[inside]!.endMs > targetTime) {
+      const prev = result[inside]!;
+      const last = prev.charStartMs?.at(-1) ?? prev.startMs;
+      if (last < targetTime) prev.endMs = targetTime;
+    }
     const oldChars = [...cap.text];
     const oldTimes =
       cap.charStartMs ??

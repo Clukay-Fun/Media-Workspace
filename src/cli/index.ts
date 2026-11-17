@@ -33,7 +33,7 @@ import {
 } from "../node/actions";
 import { ASR_MODEL, asrModelDir, fetchAsrModel, hasAsrModel } from "../node/asr";
 import { runBatchManifest } from "../node/batch";
-import { exportDaily, runDaily } from "../node/daily";
+import { exportDailyByDate, generateDaily, listDaily, openDaily } from "../node/daily-cli";
 import {
   getDefaultOutro,
   getLayout,
@@ -892,9 +892,9 @@ cli.command("mcp", "以 MCP stdio 服务运行（给 Codex、Claude Code 等 AI 
 );
 
 cli
-  .command("daily <date> [run]", "生成今日视频或导出已有 run")
-  .option("--video <path>", "原视频")
-  .option("--script <path>", "文案文件")
+  .command("daily <date> [...rest]", "按日期生成、列出、打开或导出今日视频")
+  .option("--video <path>", "原视频（仅单个日期）")
+  .option("--script <path>", "文案文件（仅单个日期）")
   .option("--cover-at <ms>", "封面源时间")
   .option("--export", "生成后导出")
   .option("--replace", "替换已有交付")
@@ -904,7 +904,7 @@ cli
     act(
       async (
         date: string,
-        run: string | undefined,
+        rest: string[],
         o: {
           video?: string;
           script?: string;
@@ -912,34 +912,68 @@ cli
           export?: boolean;
           replace?: boolean;
           deliverRoot?: string;
+          json?: boolean;
         },
       ) => {
+        const args = rest ?? [];
+        if (date === "list") {
+          const result = await listDaily();
+          if (o.json) out(result);
+          else
+            for (const item of result)
+              process.stdout.write(
+                `${item.date} ${item.titleLines.join(" / ")} 视频${item.videoExists ? "有" : "无"} ${item.status} ${item.runDir ?? ""}\n`,
+              );
+          return;
+        }
+        if (date === "open") {
+          if (args.length !== 1) throw new UsageError("需要一个日期");
+          const result = await openDaily(args[0]!);
+          if (o.json) out(result);
+          else process.stdout.write(`${result.url} ${result.projectDir}\n`);
+          return;
+        }
         if (date === "export") {
-          if (!run) throw new UsageError("缺少 run 目录");
-          const result = await exportDaily(resolve(run), {
+          if (args.length !== 1) throw new UsageError("需要日期或 run 目录");
+          const result = await exportDailyByDate(args[0]!, {
             replace: o.replace,
             deliverRoot: o.deliverRoot,
           });
-          out(result);
+          if (o.json) out(result);
+          else
+            process.stdout.write(
+              `${result.ok ? `已导出 ${result.deliverDir}` : `导出失败：${result.message}`}\n`,
+            );
           if (!result.ok) process.exitCode = 1;
           return;
         }
-        if (!o.video || !o.script) throw new UsageError("需要 --video 和 --script");
-        const result = await runDaily({
-          date,
-          videoPath: resolve(o.video),
-          scriptPath: resolve(o.script),
+        const results = await generateDaily([date, ...args], {
+          video: o.video,
+          script: o.script,
           coverAt: o.coverAt === undefined ? undefined : Number(o.coverAt),
           export: o.export,
           deliverRoot: o.deliverRoot,
-          onProgress: (s) => log(`${s.stage}: ${s.status}`),
         });
-        out(result);
-        if (result.ok)
-          log(
-            `工程：${result.projectDir}\n审片：mw serve ${result.projectDir}\n请检查字幕、封面和质检提示`,
-          );
-        else process.exitCode = 1;
+        if (o.json) out(results);
+        else
+          for (const r of results) {
+            if (!r.ok) {
+              process.stdout.write(`${r.date} 失败：${r.message}\n`);
+              continue;
+            }
+            const review = r.review;
+            const additions = review.spokenAdditions as {
+              text: string;
+              timelineMs?: number | null;
+            }[];
+            const fillers = review.droppedFillers as { text: string }[];
+            const summary =
+              additions.map((a) => `${a.text}@${a.timelineMs ?? "未映射"}ms`).join("、") || "无";
+            process.stdout.write(
+              `${r.runId} 字幕 ${r.splitCaptions.length} 条；补入 ${summary}；丢弃 ${fillers.map((f) => f.text).join("、") || "无"}；警告 ${r.warnings.length}；封面 ${Math.round(r.cover.sourceAtMs)}ms；耗时 ${r.timings.totalMs}ms\n需要人看：${JSON.stringify({ warnings: r.warnings, missingLines: review.missingLines, failures: review.failures, shortCues: review.shortCues })}；mw daily open ${r.runId.slice(0, 8)}\n`,
+            );
+          }
+        if (results.some((r) => !r.ok)) process.exitCode = 1;
       },
     ),
   );

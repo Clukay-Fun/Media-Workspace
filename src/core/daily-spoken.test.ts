@@ -70,11 +70,25 @@ describe("每日口播补入", () => {
     expect(c.charStartMs).toHaveLength([...c.text].length);
     expect(c.charStartMs).toEqual(c.charStartMs?.toSorted((a, b) => a - b));
   });
-  it("短口播可按字幕时间边界并入前一条", () => {
+  it("衔接词在 800ms 内优先并入后一条", () => {
     const x = insertShortSpoken(
       [cap("s1", "前文", 1000), cap("s2", "后文", 2000)],
       [add("那你", 1400)],
     );
-    expect(x.captions[0]?.text).toBe("前文那你");
+    expect(x.captions[1]?.text).toBe("那你后文");
   });
+});
+it("衔接词即使靠近前句也优先并入 800ms 内的后句", () => {
+  const p = cap("p", "中国国籍", 1000),
+    next = cap("n", "理论上户口", 2200);
+  const r = insertShortSpoken([p, next], [add("那你", 1600)]);
+  expect(r.captions[0]?.text).toBe("中国国籍");
+  expect(r.captions[1]?.text).toBe("那你理论上户口");
+});
+it("后句超过 800ms 时保留原就近行为", () => {
+  const r = insertShortSpoken(
+    [cap("p", "中国国籍", 1000), cap("n", "理论上户口", 3000)],
+    [add("那你", 1600)],
+  );
+  expect(r.captions[0]?.text).toBe("中国国籍那你");
 });

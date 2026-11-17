@@ -103,3 +103,7 @@ pnpm test:e2e     # 改到渲染、媒体、模板时必须跑
 - 同一时间只有一个 AI 在 `media-workspace` 修改文件。协作安排见 `docs/STATUS.md`；接手前核对是否有人正在编辑。
 - 临时工作目录清理前，先把其中的 `local/notes/` 移到主目录；清理时保留有用的未提交内容与本地笔记。
 - `docs/STATUS.md` 只在主目录 `media-workspace`（dev）里改，不要在自己分支里改它，避免合并时冲突。
+
+## 8. 每日视频
+
+用户要求生成、打开、导出每日视频或查看状态时，按 [docs/daily.md](docs/daily.md) 操作。

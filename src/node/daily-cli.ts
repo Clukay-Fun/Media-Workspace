@@ -1,0 +1,153 @@
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, open, readdir, readFile, writeFile } from "node:fs/promises";
+import { createConnection } from "node:net";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+import { parseDailyBlocks } from "../core/daily-script";
+import { exportDaily, runDaily } from "./daily";
+import { readDailyRun } from "./daily-runs";
+import { loadDailyTemplate } from "./daily-template";
+import { mwHome } from "./paths";
+
+export async function dailyInputs() {
+  const template = await loadDailyTemplate(join(mwHome(), "library"));
+  return template.inputs?.folder ?? join(homedir(), "Desktop", "原片");
+}
+export async function recentDailyRun(date: string) {
+  if (!/^\d{8}$/.test(date)) throw new Error("日期必须为八位数字");
+  const root = join(mwHome(), "runs");
+  const dirs = await readdir(root, { withFileTypes: true }).catch(() => []);
+  const candidates = (
+    await Promise.all(
+      dirs
+        .filter((d) => d.isDirectory() && d.name.startsWith(`${date}-`))
+        .map(async (d) => {
+          const path = join(root, d.name);
+          try {
+            const record = await readDailyRun(path);
+            return { path, record };
+          } catch {
+            return null;
+          }
+        }),
+    )
+  )
+    .filter((x) => x !== null)
+    .sort((a, b) => b.record.runId.localeCompare(a.record.runId));
+  return candidates[0] ?? null;
+}
+export async function listDaily() {
+  const folder = await dailyInputs(),
+    blocks = parseDailyBlocks(await readFile(join(folder, "文案.txt"), "utf8"));
+  return Promise.all(
+    blocks.map(async (b) => {
+      const run = await recentDailyRun(b.date);
+      return {
+        date: b.date,
+        titleLines: b.titleLines,
+        videoExists: existsSync(join(folder, `${b.date}.mp4`)),
+        status: run?.record.status ?? "待生成",
+        runDir: run?.path ?? null,
+      };
+    }),
+  );
+}
+export async function generateDaily(
+  dates: string[],
+  options: {
+    video?: string;
+    script?: string;
+    coverAt?: number;
+    export?: boolean;
+    deliverRoot?: string;
+  },
+) {
+  if (dates.length !== 1 && (options.video || options.script))
+    throw new Error("--video 和 --script 只能用于单个日期");
+  const folder = await dailyInputs(),
+    results = [];
+  for (const date of dates) {
+    try {
+      results.push({
+        ...(await runDaily({
+          date,
+          videoPath: resolve(options.video ?? join(folder, `${date}.mp4`)),
+          scriptPath: resolve(options.script ?? join(folder, "文案.txt")),
+          coverAt: options.coverAt,
+          export: options.export,
+          deliverRoot: options.deliverRoot,
+        })),
+        date,
+      });
+    } catch (e) {
+      results.push({ ok: false as const, date, message: String(e) });
+    }
+  }
+  return results;
+}
+export async function exportDailyByDate(
+  dateOrPath: string,
+  options: { replace?: boolean; deliverRoot?: string },
+) {
+  const run = /^\d{8}$/.test(dateOrPath) ? await recentDailyRun(dateOrPath) : null;
+  if (/^\d{8}$/.test(dateOrPath) && !run) throw new Error(`找不到 ${dateOrPath} 的运行记录`);
+  return exportDaily(run?.path ?? resolve(dateOrPath), options);
+}
+export async function openDaily(date: string) {
+  const run = await recentDailyRun(date);
+  if (!run || typeof run.record.projectDir !== "string") throw new Error(`找不到 ${date} 的工程`);
+  const root = join(mwHome(), "runs"),
+    pidFile = join(root, "daily-server.json");
+  await mkdir(root, { recursive: true });
+  if (existsSync(pidFile)) {
+    const previous = JSON.parse(await readFile(pidFile, "utf8")) as {
+      pid: number;
+      project: string;
+    };
+    let command = "";
+    try {
+      command = execFileSync("ps", ["-p", String(previous.pid), "-o", "command="], {
+        encoding: "utf8",
+      });
+    } catch {}
+    if (
+      command.includes("bin/mw.mjs serve") &&
+      command.includes(previous.project) &&
+      command.includes("--port 5170")
+    )
+      process.kill(previous.pid, "SIGTERM");
+  }
+  const busy = async () =>
+    new Promise<boolean>((done) => {
+      const socket = createConnection({ host: "127.0.0.1", port: 5170 });
+      socket.once("connect", () => {
+        socket.destroy();
+        done(true);
+      });
+      socket.once("error", () => done(false));
+    });
+  for (let i = 0; i < 20 && (await busy()); i++) await new Promise((r) => setTimeout(r, 100));
+  if (await busy()) throw new Error("5170 端口已被其他服务占用；没有停止该服务");
+  const log = await open(join(root, `daily-server-${Date.now()}.log`), "a");
+  const repo = resolve(import.meta.dirname, "../..");
+  const child = spawn(
+    process.execPath,
+    [join(repo, "bin/mw.mjs"), "serve", run.record.projectDir, "--port", "5170"],
+    { detached: true, stdio: ["ignore", log.fd, log.fd], cwd: process.cwd() },
+  );
+  child.unref();
+  await log.close();
+  if (!child.pid) throw new Error("无法启动工作台");
+  await writeFile(pidFile, JSON.stringify({ pid: child.pid, project: run.record.projectDir }));
+  for (let i = 0; i < 50; i++) {
+    try {
+      process.kill(child.pid, 0);
+      const res = await fetch("http://127.0.0.1:5170/");
+      if (res.ok)
+        return { url: "http://127.0.0.1:5170", pid: child.pid, projectDir: run.record.projectDir };
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`工作台未能在 5170 启动，请检查 ${root} 的日志`);
+}

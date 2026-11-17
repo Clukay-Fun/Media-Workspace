@@ -8,6 +8,7 @@ import { Color, TextStyle } from "./text-style";
 const Band = z.strictObject({ color: Color, top: z.number(), height: z.number().positive() });
 export const DailyTemplate = z.strictObject({
   id: z.string().min(1),
+  inputs: z.strictObject({ folder: z.string().min(1) }).optional(),
   canvas: Canvas,
   styles: z.strictObject({ title: TextStyle, caption: TextStyle, cover: TextStyle }),
   titleBar: Band,
