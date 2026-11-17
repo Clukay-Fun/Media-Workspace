@@ -19,8 +19,7 @@ export const DailyTemplate = z.strictObject({
   coverFit: z.strictObject({ stepPx: z.number().positive(), minPx: z.number().positive() }),
   trim: z.strictObject({
     mode: z.literal("edges"),
-    leadMs: z.number().int().nonnegative().nullable(),
-    tailMs: z.number().int().nonnegative().nullable(),
+    keepMs: z.number().int().nonnegative().nullable(),
   }),
   outro: z.strictObject({
     enabled: z.literal(true),
@@ -95,7 +94,7 @@ export const DEFAULT_DAILY_TEMPLATE: DailyTemplate = DailyTemplate.parse({
   coverBand: { color: "#00000099", top: 1068, height: 360 },
   captions: { maxChars: 9, maxWidth: 840 },
   coverFit: { stepPx: 4, minPx: 96 },
-  trim: { mode: "edges", leadMs: null, tailMs: null },
+  trim: { mode: "edges", keepMs: null },
   outro: { enabled: true, source: "account-outro-json", maxCount: 1 },
   delivery: {
     directoryTemplate: "/Users/clukay/Desktop/原片/{date}-{title}",

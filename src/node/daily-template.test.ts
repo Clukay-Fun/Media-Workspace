@@ -91,7 +91,7 @@ describe("每日模板", () => {
       coverBand: { color: "#00000099", top: 1068, height: 360 },
       captions: { maxChars: 9, maxWidth: 840 },
       coverFit: { stepPx: 4, minPx: 96 },
-      trim: { mode: "edges", leadMs: null, tailMs: null },
+      trim: { mode: "edges", keepMs: null },
       outro: { enabled: true, source: "account-outro-json", maxCount: 1 },
       delivery: {
         directoryTemplate: "/Users/clukay/Desktop/原片/{date}-{title}",
@@ -124,13 +124,20 @@ describe("每日模板", () => {
     expect(dailyDeliveryName("20261117", ["保留?*<>|", "标点"])).toBe("20261117-保留?*<>|标点");
     expect(() => dailyDeliveryName("20261117", ["/", ":"])).toThrow();
   });
-  it("头尾留量可显式配置，片尾操作使用调用方提供的账号配置", async () => {
+  it("头尾共用留量可显式配置，片尾操作使用调用方提供的账号配置", async () => {
     expect(
       DailyTemplate.parse({
         ...DEFAULT_DAILY_TEMPLATE,
-        trim: { mode: "edges", leadMs: 100, tailMs: 250 },
+        trim: { mode: "edges", keepMs: 250 },
       }).trim,
-    ).toEqual({ mode: "edges", leadMs: 100, tailMs: 250 });
+    ).toEqual({ mode: "edges", keepMs: 250 });
+    for (const trim of [
+      { mode: "edges", keepMs: -1 },
+      { mode: "edges", keepMs: 1.5 },
+      { mode: "edges", keepMs: null, leadMs: 100, tailMs: 250 },
+    ]) {
+      expect(DailyTemplate.safeParse({ ...DEFAULT_DAILY_TEMPLATE, trim }).success).toBe(false);
+    }
     const root = await mkdtemp(join(tmpdir(), "mw-daily-outro-"));
     const project = await initProject(join(root, "test.mwproj"));
     const outro = {
