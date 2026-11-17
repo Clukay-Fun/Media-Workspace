@@ -4,6 +4,7 @@ import { MaterialPopover } from "./components/material-popover";
 import { ReviewSidebar } from "./components/review-sidebar";
 import { Stage } from "./components/stage";
 import { TopBar } from "./components/top-bar";
+import { arrowStepFrames } from "./lib/keyboard";
 import { useStore } from "./store";
 
 /**
@@ -30,12 +31,18 @@ export function App() {
   );
 }
 
-/** 快捷键：空格播放，←/→ 逐帧（⇧ 一秒），⌘Z / ⇧⌘Z，⌘B 分割，C 开启批注，Esc 取消。打字时不响应 */
+/** 快捷键：空格播放，←/→ 0.1 秒（⇧ 逐帧），⌘Z / ⇧⌘Z，⌘B 分割，C 开启批注，Esc 取消。打字时不响应 */
 function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT" || el.tagName === "SELECT"))
+      if (
+        el &&
+        (el.isContentEditable ||
+          el.tagName === "TEXTAREA" ||
+          el.tagName === "INPUT" ||
+          el.tagName === "SELECT")
+      )
         return;
       const s = useStore.getState();
       // 裁切时 Esc / 回车归裁切框（crop-editor），其它快捷键也先停用
@@ -60,7 +67,7 @@ function useShortcuts() {
         s.setPlaying(!s.playing);
       } else if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
         e.preventDefault();
-        const d = (e.shiftKey ? fps : 1) * (e.key === "ArrowLeft" ? -1 : 1);
+        const d = arrowStepFrames(fps, e.shiftKey, e.key);
         s.seek(Math.min(total - 1, Math.max(0, s.frame + d)));
       } else if (!mod && e.key.toLowerCase() === "c") {
         e.preventDefault();

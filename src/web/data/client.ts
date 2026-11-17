@@ -56,6 +56,8 @@ export type Api = {
   comment(req: CommentRequest): Promise<CommentResponse>;
   setComment(id: string, req: CommentStatusRequest): Promise<CommentResponse>;
   exportVideo(): Promise<ExportStarted>;
+  dailyExportStatus(): Promise<{ ok: true; exists: boolean; target: string }>;
+  dailyExport(revision: number, replace: boolean): Promise<ExportStarted>;
   cover(): Promise<CoverResponse>;
   subscribe(onEvent: (e: LiveEvent) => void, onStatus: (live: boolean) => void): () => void;
 };
@@ -137,6 +139,8 @@ function createHttpApi(projectId: string | null): Api {
     comment: (body) => req(ROUTES.comments, { body }),
     setComment: (id, body) => req(ROUTES.comment(id), { body }),
     exportVideo: () => req(ROUTES.export, { body: {} }),
+    dailyExportStatus: () => req("/api/daily-export"),
+    dailyExport: (revision, replace) => req("/api/daily-export", { body: { revision, replace } }),
     cover: () => req(ROUTES.cover, { body: {} }),
     subscribe(onEvent, onStatus) {
       const eventUrl = projectId

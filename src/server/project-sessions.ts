@@ -32,6 +32,7 @@ export class ProjectSessions {
       session = {
         id: project.id,
         dir: project.dir,
+        dailyRunDir: project.daily ? (await import("node:path")).dirname(project.dir) : undefined,
         bus,
         register: (absPath) => this.media.register(absPath, project.id),
         exports: createExportJobs(project.dir, bus),

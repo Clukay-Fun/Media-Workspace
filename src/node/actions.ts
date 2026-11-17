@@ -15,7 +15,7 @@ import { lintProject } from "../core/lint";
 import { applyOps, Op } from "../core/ops";
 import { BUILTIN_STYLES } from "../core/presets";
 import { SAFE_AREA, SAFE_AREA_LANDSCAPE, safeAreaFor } from "../core/safe-area";
-import { type Caption, isMainClip, type MainClip } from "../core/schema";
+import { type Caption, isMainClip, type MainClip, type Project } from "../core/schema";
 import {
   detectSilence,
   edgeCutRanges,
@@ -1047,6 +1047,7 @@ export async function previewProject(dir: string, o: PreviewOptions) {
 }
 
 export type ExportOptions = {
+  snapshot?: Project;
   out?: string;
   concurrency?: number;
   onLog?: (s: string) => void;
@@ -1054,7 +1055,7 @@ export type ExportOptions = {
 };
 
 export async function exportProject(dir: string, o: ExportOptions = {}) {
-  const p = await loadProject(dir);
+  const p = o.snapshot ?? (await loadProject(dir));
   const v = validate(p, templateOpts);
   if (!v.ok) throw new MwError("VALIDATION", "工程校验没有通过，不能导出", { issues: v.errors });
   const file = o.out

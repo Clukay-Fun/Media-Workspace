@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { ZodError, type z } from "zod";
+import { ZodError, z } from "zod";
 import {
   type ApiError,
   type AvailableProject,
@@ -61,6 +61,7 @@ export type ProjectRequestContext = {
   bus: EventBus;
   register: (absPath: string) => string;
   exports: ExportJobs;
+  dailyRunDir?: string;
 };
 
 /** 只接受来自本机的请求：防止网页通过 DNS 重绑定访问本地服务 */
@@ -307,6 +308,28 @@ export function createApp(ctx: AppContext): Hono {
     if (!peaks) throw new MwError("NOT_FOUND", `素材「${id}」没有波形数据`);
     const data = JSON.parse(await readFile(join(p.dir, peaks), "utf8"));
     return c.json({ ok: true, projectId: p.id, ...data });
+  });
+
+  app.get("/api/daily-export", async (c) => {
+    const p = await projectContext(c);
+    if (!p.dailyRunDir) throw new MwError("NOT_FOUND", "不是每日工程");
+    const { dailyDeliveryTarget } = await import("../node/daily-cli");
+    return c.json({ ok: true, projectId: p.id, ...(await dailyDeliveryTarget(p.dailyRunDir)) });
+  });
+  app.post("/api/daily-export", async (c) => {
+    const p = await projectContext(c);
+    if (!p.dailyRunDir) throw new MwError("NOT_FOUND", "不是每日工程");
+    const req = await body(
+      c,
+      z
+        .object({ replace: z.boolean().default(false), revision: z.number().int().nonnegative() })
+        .strict(),
+    );
+    return c.json({
+      ok: true,
+      projectId: p.id,
+      jobId: p.exports.startDaily(p.dailyRunDir, req.revision, req.replace),
+    });
   });
 
   app.post(ROUTES.export, async (c) => {

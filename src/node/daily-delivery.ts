@@ -73,6 +73,8 @@ export async function exportDeliverables(options: {
   coverJpg?: string;
   replaceExisting?: boolean;
   concurrency?: number;
+  revision?: number;
+  onProgress?: (progress: number) => void;
 }) {
   const start = Date.now(),
     checks: string[] = [];
@@ -84,11 +86,20 @@ export async function exportDeliverables(options: {
     audioFitMs = 0;
   try {
     const name = deliveryName(options.date, options.titleLines);
-    const project = await loadProject(options.projectDir);
+    const current = await loadProject(options.projectDir);
+    const project =
+      options.revision === undefined || options.revision === current.revision
+        ? current
+        : await readHistory(options.projectDir, options.revision);
     let timeline = compile(project),
       revision = project.revision;
     let revisionChanged = false;
-    const staging = join(resolve(options.runDir), "staging", name);
+    const staging = join(
+      resolve(options.runDir),
+      "staging",
+      `job-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      name,
+    );
     target = join(resolve(options.deliverRoot), name);
     if (!(await exists(resolve(options.deliverRoot))))
       throw new Error(`交付根目录不存在：${resolve(options.deliverRoot)}`);
@@ -108,6 +119,8 @@ export async function exportDeliverables(options: {
     const rendered = await exportProject(options.projectDir, {
       out: temp,
       concurrency: options.concurrency,
+      snapshot: project,
+      onProgress: ({ progress }) => options.onProgress?.(progress),
     });
     renderMs = Date.now() - t0;
     if (rendered.revision !== revision) {

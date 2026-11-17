@@ -114,6 +114,7 @@ export async function openDaily(date: string) {
     const previous = JSON.parse(await readFile(pidFile, "utf8")) as {
       pid: number;
       project: string;
+      allProjects?: boolean;
     };
     let command = "";
     try {
@@ -121,6 +122,22 @@ export async function openDaily(date: string) {
         encoding: "utf8",
       });
     } catch {}
+    if (
+      command.includes("bin/mw.mjs serve") &&
+      command.includes("--port 5170") &&
+      previous.allProjects
+    ) {
+      try {
+        const response = await fetch("http://127.0.0.1:5170/api/projects");
+        const body = (await response.json()) as { projects?: { id: string }[] };
+        if (body.projects?.some((p) => p.id === run.record.runId))
+          return {
+            url: `http://127.0.0.1:5170/?project=${encodeURIComponent(run.record.runId)}`,
+            pid: previous.pid,
+            projectDir: run.record.projectDir,
+          };
+      } catch {}
+    }
     if (
       command.includes("bin/mw.mjs serve") &&
       command.includes(previous.project) &&
@@ -141,23 +158,38 @@ export async function openDaily(date: string) {
   if (await busy()) throw new Error("5170 端口已被其他服务占用；没有停止该服务");
   const log = await open(join(root, `daily-server-${Date.now()}.log`), "a");
   const repo = resolve(import.meta.dirname, "../..");
-  const child = spawn(
-    process.execPath,
-    [join(repo, "bin/mw.mjs"), "serve", run.record.projectDir, "--port", "5170"],
-    { detached: true, stdio: ["ignore", log.fd, log.fd], cwd: process.cwd() },
-  );
+  const child = spawn(process.execPath, [join(repo, "bin/mw.mjs"), "serve", "--port", "5170"], {
+    detached: true,
+    stdio: ["ignore", log.fd, log.fd],
+    cwd: process.cwd(),
+  });
   child.unref();
   await log.close();
   if (!child.pid) throw new Error("无法启动工作台");
-  await writeFile(pidFile, JSON.stringify({ pid: child.pid, project: run.record.projectDir }));
+  await writeFile(
+    pidFile,
+    JSON.stringify({ pid: child.pid, project: run.record.projectDir, allProjects: true }),
+  );
   for (let i = 0; i < 50; i++) {
     try {
       process.kill(child.pid, 0);
       const res = await fetch("http://127.0.0.1:5170/");
       if (res.ok)
-        return { url: "http://127.0.0.1:5170", pid: child.pid, projectDir: run.record.projectDir };
+        return {
+          url: `http://127.0.0.1:5170/?project=${encodeURIComponent(run.record.runId)}`,
+          pid: child.pid,
+          projectDir: run.record.projectDir,
+        };
     } catch {}
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`工作台未能在 5170 启动，请检查 ${root} 的日志`);
+}
+
+export async function dailyDeliveryTarget(workDir: string) {
+  const record = await readDailyRun(workDir);
+  const root = process.env.MW_DAILY_DELIVER_ROOT ?? join(homedir(), "Desktop", "原片");
+  const name = deliveryName(record.date, record.titleLines as [string, string]);
+  const target = join(root, name);
+  return { exists: existsSync(target), target };
 }

@@ -142,6 +142,7 @@ type State = {
   addComment(c: NewComment): Promise<boolean>;
   setCommentStatus(id: string, status: "open" | "resolved"): Promise<void>;
   startExport(): Promise<void>;
+  startDailyExport(revision: number, replace: boolean): Promise<void>;
   select(id: string | null, opts?: { reveal?: boolean }): void;
   seek(frame: number): void;
   setFrame(frame: number): void;
@@ -257,11 +258,18 @@ export function createWorkbenchStore(initialApi: Api = httpApi) {
             fontWarnings: e.fontWarnings,
           },
         });
-        if (e.done)
+        if (e.done) {
+          if (!e.error) void s.api.projects().then((r) => set({ projects: r.projects }));
+          const stale = e.stale
+            ? `，基于 r${e.revision}，当前 r${get().project?.revision}，需重新导出`
+            : "";
           s.toast(
-            e.error ? `导出失败：${e.error.message}` : `已导出：${e.file}`,
+            e.error
+              ? `导出失败：${e.stage ?? ""} ${e.error.message} ${e.hint ?? ""}`
+              : `已导出：${e.file} ${(e.files ?? []).join("、")}${stale}`,
             e.error ? "error" : "info",
           );
+        }
         return;
       }
       if (e.revision === s.project?.revision) return;
@@ -705,6 +713,21 @@ export function createWorkbenchStore(initialApi: Api = httpApi) {
             set({ review: result.review });
         } catch (e) {
           fail(e, projectId, generation);
+        }
+      },
+
+      async startDailyExport(revision, replace) {
+        if (get().exportJob && !get().exportJob?.done) return;
+        const { api, projectId } = get();
+        const generation = requestGeneration;
+        try {
+          set({ exportJob: { progress: 0, done: false } });
+          await api.dailyExport(revision, replace);
+        } catch (e) {
+          if (generation === requestGeneration && get().projectId === projectId) {
+            set({ exportJob: null });
+            fail(e, projectId, generation);
+          }
         }
       },
 

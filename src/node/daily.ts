@@ -78,7 +78,12 @@ type Args = {
 };
 export async function exportDaily(
   workDir: string,
-  options: { deliverRoot?: string; replace?: boolean } = {},
+  options: {
+    deliverRoot?: string;
+    replace?: boolean;
+    revision?: number;
+    onProgress?: (progress: number) => void;
+  } = {},
 ) {
   const record = await readDailyRun(workDir);
   const result = await exportDeliverables({
@@ -90,6 +95,8 @@ export async function exportDaily(
     coverPng: join(workDir, "cover.png"),
     coverJpg: join(workDir, "cover.jpg"),
     replaceExisting: options.replace,
+    revision: options.revision,
+    onProgress: options.onProgress,
   });
   if (result.ok) {
     record.status = "已导出";

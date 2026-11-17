@@ -147,7 +147,7 @@ export type ProjectResponse = {
   dir?: string;
   project: Project;
 };
-export type AvailableProject = { id: string; name: string; revision: number };
+export type AvailableProject = { id: string; name: string; revision: number; daily?: boolean };
 export type ProjectsResponse = { ok: true; projects: AvailableProject[] };
 export type PreviewResponse = {
   ok: true;
@@ -281,6 +281,11 @@ export type ServerEvent =
       file?: string;
       error?: { code: string; message: string };
       fontWarnings?: FontWarning[];
+      files?: string[];
+      revision?: number;
+      stale?: boolean;
+      stage?: string;
+      hint?: string;
     }
   /** 批注有变化（任何来源），重新拉 GET /api/comments */
   | { type: "review" };

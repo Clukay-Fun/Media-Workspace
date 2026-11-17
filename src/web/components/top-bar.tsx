@@ -9,6 +9,7 @@ export function TopBar() {
   const name = useStore((s) => s.name);
   const projectId = useStore((s) => s.projectId);
   const projects = useStore((s) => s.projects);
+  const displayName = projects.find((item) => item.id === projectId)?.name ?? name;
   const switchTarget = useStore((s) => s.switchTarget);
   const requestProjectSwitch = useStore((s) => s.requestProjectSwitch);
   const resolveProjectSwitch = useStore((s) => s.resolveProjectSwitch);
@@ -19,6 +20,8 @@ export function TopBar() {
   const { startExport, setLeftTab, setLeftOpen, setSideOpen } = useStore.getState();
   const exporting = exportJob !== null && !exportJob.done;
   const exportStatus = exporting ? `导出中 ${Math.round(exportJob.progress * 100)}%` : "导出";
+  const [confirmExport, setConfirmExport] = useState<number | null>(null);
+  const daily = projects.find((item) => item.id === projectId)?.daily === true;
   const [switchOpen, setSwitchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const switcher = useRef<HTMLDivElement>(null);
@@ -82,8 +85,8 @@ export function TopBar() {
               setSwitchOpen((open) => !open);
             }}
           >
-            <h1 className="topbar-name" title={name}>
-              {name || "载入中…"}
+            <h1 className="topbar-name" title={displayName}>
+              {displayName || "载入中…"}
             </h1>
             <Icon name="chevronDown" size={14} />
           </button>
@@ -147,14 +150,29 @@ export function TopBar() {
         <button
           type="button"
           className="export-btn"
-          aria-label={exportStatus}
-          title={exportStatus}
+          aria-label={daily && !exporting ? "导出成品（三件套）" : exportStatus}
+          title={daily && !exporting ? "导出成品（三件套）" : exportStatus}
           disabled={exporting || !project}
-          onClick={() => void startExport()}
+          onClick={() => {
+            if (!daily || !project) {
+              void startExport();
+              return;
+            }
+            const revision = project.revision;
+            void useStore
+              .getState()
+              .api.dailyExportStatus()
+              .then((status) => {
+                if (status.exists) setConfirmExport(revision);
+                else void useStore.getState().startDailyExport(revision, false);
+              })
+              .catch((e) => toast(`导出检查失败：${String(e)}`, "error"));
+          }}
           style={{ "--progress": exporting ? exportJob.progress : 0 } as React.CSSProperties}
         >
           <span className="export-fill" aria-hidden="true" />
           <Icon name="export" size={14} />
+          {daily && <span>导出成品（三件套）</span>}
         </button>
         {fontFallbacks.length > 0 && (
           <span className="font-export-summary" role="status" title="导出使用了字体回退">
@@ -162,6 +180,31 @@ export function TopBar() {
           </span>
         )}
       </div>
+      {confirmExport !== null && (
+        <div className="project-switcher-backdrop">
+          <section
+            className="project-switcher-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label="确认替换成品"
+          >
+            <p>成品已存在，替换？旧的会备份</p>
+            <button type="button" onClick={() => setConfirmExport(null)}>
+              取消
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const revision = confirmExport;
+                setConfirmExport(null);
+                void useStore.getState().startDailyExport(revision, true);
+              }}
+            >
+              替换
+            </button>
+          </section>
+        </div>
+      )}
       {switchTarget && (
         <div className="project-switcher-backdrop" role="presentation">
           <section

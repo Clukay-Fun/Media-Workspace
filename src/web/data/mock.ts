@@ -436,6 +436,8 @@ export function createMockApi(): Api {
         frame: msToFrame(atMs, c.canvas.fps),
       };
     },
+    dailyExportStatus: async () => ({ ok: true as const, exists: false, target: "" }),
+    dailyExport: async () => ({ ok: true as const, jobId: "mock-daily" }),
     exportVideo: async () => {
       const jobId = `export-mock-${Date.now()}`;
       let p = 0;

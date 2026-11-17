@@ -12,6 +12,7 @@ import {
 import type { Op } from "../../core/ops";
 import type { Project, Track } from "../../core/schema";
 import { aiChanges } from "../lib/changes";
+import { arrowStepFrames } from "../lib/keyboard";
 import { keyframeMarkerPositions } from "../lib/keyframes";
 import { findItem, type ItemRef, kindLabel } from "../lib/project";
 import { clampPlayheadFrame } from "../lib/seek";
@@ -151,11 +152,11 @@ export function Timeline() {
     el.addEventListener("wheel", onWheel, { passive: false });
     return () => el.removeEventListener("wheel", onWheel);
   }, []);
-  // 捕获阶段先于页面的播放头快捷键。没选中时不拦截，方向键仍然移动播放头。
+  // Alt 加方向键微调选中元素，方向键保留给播放头。
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.metaKey || event.ctrlKey || !event.altKey) return;
       const target = event.target;
       if (
         target instanceof HTMLElement &&
@@ -702,7 +703,9 @@ export function Timeline() {
               if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
                 e.preventDefault();
                 e.stopPropagation();
-                seek(Math.max(0, Math.min(total - 1, frame + (e.key === "ArrowLeft" ? -1 : 1))));
+                seek(
+                  Math.max(0, Math.min(total - 1, frame + arrowStepFrames(fps, e.shiftKey, e.key))),
+                );
               }
             }}
           />
