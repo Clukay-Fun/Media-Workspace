@@ -9,13 +9,23 @@ const run = promisify(execFile);
 /** 真实 Chromium 度量布局宽度与描边后墨迹宽度，取较大值。 */
 export async function measureDailyWidths(
   texts: readonly string[],
-  options: { fontPath: string; chromiumPath: string; tempRoot?: string },
+  options: {
+    fontPath: string;
+    chromiumPath: string;
+    tempRoot?: string;
+    fontSize?: number;
+    fontWeight?: number;
+    stroke?: number;
+  },
 ): Promise<Map<string, number>> {
   const dir = await mkdtemp(join(options.tempRoot ?? tmpdir(), "mw-daily-measure-"));
   const font = await readFile(options.fontPath);
   const data = JSON.stringify([...new Set(texts)]).replaceAll("<", "\\u003c");
-  const html = `<!doctype html><meta charset="utf-8"><style>@font-face{font-family:Daily;src:url(data:font/woff2;base64,${font.toString("base64")});font-weight:600}</style><pre id="result">pending</pre><script>
-(async()=>{try { await document.fonts.load('600 94px Daily'); if(!document.fonts.check('600 94px Daily')) throw Error('font unavailable'); const ctx=document.createElement('canvas').getContext('2d');ctx.font='600 94px Daily'; document.getElementById('result').textContent=JSON.stringify(${data}.map(text=>[text,Math.max(ctx.measureText(text).width,ctx.measureText(text).actualBoundingBoxLeft+ctx.measureText(text).actualBoundingBoxRight+6)])); }catch(e){ document.getElementById('result').textContent='ERROR:'+e.message; }})();</script>`;
+  const size = options.fontSize ?? 94;
+  const weight = options.fontWeight ?? 600;
+  const stroke = options.stroke ?? 3;
+  const html = `<!doctype html><meta charset="utf-8"><style>@font-face{font-family:Daily;src:url(data:font/woff2;base64,${font.toString("base64")});font-weight:${weight}}</style><pre id="result">pending</pre><script>
+(async()=>{try { await document.fonts.load('${weight} ${size}px Daily'); if(!document.fonts.check('${weight} ${size}px Daily')) throw Error('font unavailable'); const ctx=document.createElement('canvas').getContext('2d');ctx.font='${weight} ${size}px Daily'; document.getElementById('result').textContent=JSON.stringify(${data}.map(text=>[text,Math.max(ctx.measureText(text).width,ctx.measureText(text).actualBoundingBoxLeft+ctx.measureText(text).actualBoundingBoxRight+${stroke * 2})])); }catch(e){ document.getElementById('result').textContent='ERROR:'+e.message; }})();</script>`;
   const file = join(dir, "measure.html");
   await writeFile(file, html);
   const { stdout } = await run(
@@ -30,7 +40,7 @@ export async function measureDailyWidths(
       "--dump-dom",
       pathToFileURL(file).href,
     ],
-    { maxBuffer: 12 * 1024 * 1024, timeout: 30000 },
+    { maxBuffer: 128 * 1024 * 1024, timeout: 30000 },
   );
   const content = /<pre id="result">([\s\S]*?)<\/pre>/.exec(stdout)?.[1];
   if (!content || content === "pending" || content.startsWith("ERROR:"))
