@@ -143,7 +143,7 @@ type Placed = {
   style: TextStyle;
   text: Box[];
   shapes: Box[];
-  ignoreTopSafeArea?: boolean;
+  ignoreSafeArea?: boolean;
   /** 全屏卡：本来就要盖住画面，不算遮挡、挡脸 */
   full?: boolean;
   /** 半屏卡：主画面上移到位之后才算挡脸（上移的 400ms 里卡片还在淡入） */
@@ -232,13 +232,33 @@ export function lintProject(project: Project, opts: LintOptions): LintIssue[] {
         shapes: [],
       });
     }
-    const lines = estimateNaturalLines(c.text, st).length;
-    if (lines > st.layout.maxLines) {
+    // 日常字幕的普惠体 600：实测汉字 advance 为 0.984em；只对该固定规格做单行检查。
+    const daily =
+      st.font.family === "alibaba-puhuiti-3" &&
+      st.font.weight === 600 &&
+      st.font.size === 94 &&
+      st.font.letterSpacing === 0 &&
+      st.layout.maxWidth === 840 &&
+      st.box === null &&
+      st.stroke?.width === 3 &&
+      st.stroke.color.toUpperCase() === "#000000";
+    const hanOrEmoji = /^[\p{Script=Han}\p{Extended_Pictographic}]+$/u.test(c.text);
+    const measuredEm = [...c.text].reduce(
+      (sum, char) => sum + (/\p{Script=Han}/u.test(char) ? 0.984 : 1),
+      0,
+    );
+    // 对纯汉字及 emoji 的日常字幕按实测字宽估算；其他内容沿用原来的自然折行估计。
+    const lines =
+      daily && hanOrEmoji
+        ? Math.max(1, Math.ceil((measuredEm * st.font.size) / st.layout.maxWidth - 1e-6))
+        : estimateNaturalLines(c.text, st).length;
+    const maxLines = daily ? 1 : st.layout.maxLines;
+    if (lines > maxLines) {
       add({
         code: "CAPTION_OVERFLOW",
         id: c.id,
         atMs: ms(c.from),
-        message: `字幕「${c.text}」估计要排 ${lines} 行，超过建议的 ${st.layout.maxLines} 行；文字不会裁掉，请检查排版`,
+        message: `字幕「${c.text}」估计要排 ${lines} 行，超过建议的 ${maxLines} 行；文字不会裁掉，请检查排版`,
       });
     }
   }
@@ -271,7 +291,7 @@ export function lintProject(project: Project, opts: LintOptions): LintIssue[] {
       to: o.from + o.durationInFrames,
       style: st,
       ...b,
-      ignoreTopSafeArea: o.template === "title-bar",
+      ignoreSafeArea: o.template === "title-bar",
       full: o.size === "full",
       half: o.size === "half",
     });
@@ -311,10 +331,11 @@ export function lintProject(project: Project, opts: LintOptions): LintIssue[] {
       });
     }
     for (const b of p.text) {
+      if (p.ignoreSafeArea) continue;
       const out = [
         b.x0 < inner.x0 - 1 && `左边 ${Math.round(inner.x0 - b.x0)}px`,
         b.x1 > inner.x1 + 1 && `右边 ${Math.round(b.x1 - inner.x1)}px`,
-        !p.ignoreTopSafeArea && b.y0 < inner.y0 - 1 && `上边 ${Math.round(inner.y0 - b.y0)}px`,
+        b.y0 < inner.y0 - 1 && `上边 ${Math.round(inner.y0 - b.y0)}px`,
         b.y1 > inner.y1 + 1 && `下边 ${Math.round(b.y1 - inner.y1)}px`,
       ].filter(Boolean);
       if (out.length === 0) continue;

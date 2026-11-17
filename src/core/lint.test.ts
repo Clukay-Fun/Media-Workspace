@@ -50,7 +50,7 @@ const codes = (p: Project, extra: Partial<Parameters<typeof lintProject>[1]> = {
   lintProject(p, { styles, ...extra }).map((i) => `${i.code}:${i.id}`);
 
 describe("质检", () => {
-  it("顶部标题忽略上安全线但保留左右及其他文字检查", () => {
+  it("顶部标题忽略全部安全线，其他文字检查保留", () => {
     const overlay = (id: string, template: string) => ({
       id,
       template,
@@ -76,12 +76,68 @@ describe("质检", () => {
     ] as const) {
       expect(
         codes(make([], [overlay("top", "title-bar")]), { overlayBounds: bounds(x0, x1) }),
-      ).toContain("TEXT_OUTSIDE_SAFE_AREA:top");
+      ).not.toContain("TEXT_OUTSIDE_SAFE_AREA:top");
     }
     const high = TextStyle.parse({ ...caption, layout: { ...caption.layout, y: 50 } });
     expect(
       codes(make([cap("high", 0, "字幕", "high")]), { styles: { ...styles, high } }),
     ).toContain("TEXT_OUTSIDE_SAFE_AREA:high");
+  });
+  it.each([
+    [{ x0: 0, y0: 300, x1: 400, y1: 400 }, "左"],
+    [{ x0: 700, y0: 300, x1: 1080, y1: 400 }, "右"],
+    [{ x0: 200, y0: 0, x1: 400, y1: 80 }, "上"],
+    [{ x0: 200, y0: 1850, x1: 400, y1: 1920 }, "下"],
+  ])("标题条豁免安全区 %s，其他模板不豁免", (box) => {
+    const overlay = (template: string) => ({
+      id: "test",
+      template,
+      at: { ms: 0 },
+      durationMs: 1000,
+      style: "tiny",
+      props: { lines: ["标题"] },
+    });
+    const overlayBounds: OverlayBounds = () => ({ text: [box], shapes: [] });
+    const titleCodes = codes(make([], [overlay("title-bar")]), { overlayBounds });
+    expect(titleCodes).not.toContain("TEXT_OUTSIDE_SAFE_AREA:test");
+    expect(titleCodes).toContain("TEXT_TOO_SMALL:test");
+    expect(codes(make([], [overlay("text-card")]), { overlayBounds })).toContain(
+      "TEXT_OUTSIDE_SAFE_AREA:test",
+    );
+  });
+  it.each([
+    [0, 960],
+    [1080, 960],
+    [540, 0],
+    [540, 1920],
+  ])("字幕四个方向仍检查安全区 %i %i", (x, y) => {
+    const edge = TextStyle.parse({ ...caption, layout: { ...caption.layout, x, y } });
+    expect(
+      codes(make([cap("edge", 0, "字幕", "edge")]), { styles: { ...styles, edge } }),
+    ).toContain("TEXT_OUTSIDE_SAFE_AREA:edge");
+  });
+  it("日常字幕 9 汉字单行、10 汉字和宽字符仍报溢出", () => {
+    const daily = TextStyle.parse({
+      ...caption,
+      font: { ...caption.font, size: 94, weight: 600 },
+      stroke: { color: "#000000", width: 3 },
+      layout: { ...caption.layout, maxWidth: 840, maxLines: 2 },
+    });
+    const testStyles = { ...styles, daily };
+    const check = (text: string) =>
+      codes(make([cap("daily", 0, text, "daily")]), { styles: testStyles }).includes(
+        "CAPTION_OVERFLOW:daily",
+      );
+    expect(check("有不少涉及企业分红")).toBe(false);
+    expect(check("一二三四五六七八九十")).toBe(true);
+    expect(check("😀😀😀😀😀😀😀😀😀")).toBe(true);
+    expect(check("一一一一一一一一😀")).toBe(false);
+    const different = TextStyle.parse({ ...daily, font: { ...daily.font, weight: 700 } });
+    expect(
+      codes(make([cap("other", 0, "一二三四五六七八九十", "other")]), {
+        styles: { ...styles, other: different },
+      }),
+    ).not.toContain("CAPTION_OVERFLOW:other");
   });
   it("自然折行的单行、双行安全区与真正越界", () => {
     const fit = TextStyle.parse({
