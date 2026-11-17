@@ -77,7 +77,7 @@ export async function fetchAsrModel(onLog?: (s: string) => void): Promise<string
   return dir;
 }
 
-type SherpaResult = { text: string; tokens: string[]; timestamps: number[] };
+type SherpaResult = { text: string; tokens: string[]; timestamps: number[]; durations?: number[] };
 type Recognizer = {
   createStream(): { acceptWaveform(w: { sampleRate: number; samples: Float32Array }): void };
   decode(stream: unknown): void;
@@ -288,13 +288,14 @@ function toTokens(r: SherpaResult, fromMs: number): AsrToken[] {
 export async function transcribeFile(
   file: string,
   o: { onLog?: (s: string) => void } = {},
-): Promise<{ heard: Spoken[]; regions: Region[]; text: string }> {
+): Promise<{ heard: Spoken[]; regions: Region[]; text: string; lastTokenEndMs?: number }> {
   const rec = createRecognizer();
   const samples = await decodePcm(file, 0);
   const regions = speechRegions(samples, SAMPLE_RATE);
   const chunks = chunkRegions(regions);
   const heard: Spoken[] = [];
   const texts: string[] = [];
+  let lastTokenEndMs: number | undefined;
   for (const [i, c] of chunks.entries()) {
     const from = Math.max(0, c.startMs - PAD_MS);
     const to = c.endMs + PAD_MS;
@@ -304,11 +305,31 @@ export async function transcribeFile(
     stream.acceptWaveform({ sampleRate: SAMPLE_RATE, samples: samples.subarray(a, b) });
     rec.decode(stream);
     const r = rec.getResult(stream);
+    for (let k = r.tokens.length - 1; k >= 0; k--) {
+      if (/^<\|.*\|>$/.test(r.tokens[k] ?? "") || !(r.tokens[k] ?? "").replace(/▁/g, "").trim())
+        continue;
+      lastTokenEndMs = undefined;
+      const duration = r.durations?.[k];
+      const timestamp = r.timestamps[k];
+      if (
+        duration !== undefined &&
+        timestamp !== undefined &&
+        Number.isFinite(duration) &&
+        duration > 0
+      )
+        lastTokenEndMs = from + Math.round((timestamp + duration) * 1000);
+      break;
+    }
     heard.push(...heardChars(toTokens(r, from), c.endMs));
     texts.push(r.text);
     o.onLog?.(`识音 ${i + 1}/${chunks.length}：${r.text}`);
   }
-  return { heard, regions, text: texts.join("") };
+  return {
+    heard,
+    regions,
+    text: texts.join(""),
+    ...(lastTokenEndMs === undefined ? {} : { lastTokenEndMs }),
+  };
 }
 
 /** 字幕和识别结果的公共字比例（忽略标点），只用来提示哪些句子可能没对准 */

@@ -7,6 +7,7 @@ import { normalizeCaptionPunctuation, splitDailyCaptions } from "../core/daily-c
 import { parseDailyBlocks, selectDailyBlock } from "../core/daily-script";
 import { planDailyTemplate } from "../core/daily-template";
 import { Layout } from "../core/layout";
+import { frameToMs } from "../core/time";
 import { validate } from "../core/validate";
 import {
   attachOutro,
@@ -37,6 +38,26 @@ import { OutroDefault } from "./library";
 import { probeMedia } from "./media";
 import { mwHome } from "./paths";
 import { applyToProject, initProject, loadProject } from "./store";
+
+export function clippedByOutro(tl: ReturnType<typeof compile>) {
+  if (!tl.outro) return [];
+  return tl.captions.flatMap((c) => {
+    if (c.hidden) return [];
+    const clipped = Math.max(
+      0,
+      c.from + c.durationInFrames - Math.max(c.from, tl.outro?.from ?? Infinity),
+    );
+    return clipped
+      ? [
+          {
+            code: "CAPTION_CLIPPED_BY_OUTRO",
+            id: c.id,
+            clippedMs: Math.round(frameToMs(clipped, tl.fps)),
+          },
+        ]
+      : [];
+  });
+}
 
 type Args = {
   date: string;
@@ -103,6 +124,7 @@ export async function runDaily(options: Args) {
       shortCues: [] as unknown[],
       failures: [] as unknown[],
       estimated: [] as unknown[],
+      clippedByOutro: [] as unknown[],
     };
   const started = Date.now();
   async function step<T>(name: string, fn: () => Promise<T>): Promise<T> {
@@ -258,8 +280,10 @@ export async function runDaily(options: Args) {
       const p = await loadProject(projectDir);
       const track = p.tracks.find((t) => t.kind === "caption");
       const end =
-        recognized.speechEndMs ??
+        recognized.lastTokenEndMs ??
         (track?.kind === "caption" ? Math.max(...track.items.map((c) => c.endMs)) : 0);
+      if (recognized.lastTokenEndMs === undefined)
+        warnings.push("识音未提供最后一字时长，封面时间使用字幕末端估算");
       const candidates = await candidateScores(options.videoPath, end, pre.probe.durationMs);
       const chosen =
         options.coverAt ??
@@ -288,11 +312,30 @@ export async function runDaily(options: Args) {
         ...(pre.template.trim.keepMs === null ? {} : { keepMs: pre.template.trim.keepMs }),
       });
       const p = await loadProject(projectDir);
+      const main = p.tracks.find((t) => t.kind === "video" && t.main);
+      const clip =
+        main?.kind === "video"
+          ? main.items.find((i) => i.id === "mainclip" && i.type === "clip")
+          : undefined;
+      const track = p.tracks.find((t) => t.kind === "caption");
+      const lastEnd =
+        recognized.lastTokenEndMs ??
+        (track?.kind === "caption" ? Math.max(...track.items.map((c) => c.endMs)) : 0);
+      if (recognized.lastTokenEndMs === undefined)
+        warnings.push("识音未提供逐字时长，尾部留量采用字幕末端估算，请复核");
+      const target =
+        lastEnd + (pre.outro.transitionIn?.durationMs ?? 0) + pre.template.trim.outroGapMs;
+      const outMs = Math.min(pre.probe.durationMs, Math.ceil(target));
+      if (target > pre.probe.durationMs)
+        warnings.push(`原片不足以保留尾部：需要 ${target}ms，原片止于 ${pre.probe.durationMs}ms`);
+      const ops: import("../core/ops").Op[] = [{ op: "cover.update", set: null }];
+      if (clip && clip.type === "clip" && outMs > clip.outMs)
+        ops.push({ op: "clip.trim", id: clip.id, outMs });
       await applyToProject(projectDir, {
         baseRevision: p.revision,
         source: "cli",
         actor: "daily",
-        ops: [{ op: "cover.update", set: null }],
+        ops,
       });
     });
     const split = await step("字幕", async () => {
@@ -369,6 +412,9 @@ export async function runDaily(options: Args) {
       checks.push(...lint.issues.filter((x) => x.code === "SPEED_NOT_LAYOUT"));
       warnings.push(...lint.issues.filter((x) => x.code !== "SPEED_NOT_LAYOUT"));
       const tl = compile(p);
+      const clipped = clippedByOutro(tl);
+      warnings.push(...clipped);
+      review.clippedByOutro.push(...clipped);
       return {
         revision: p.revision,
         frames: { main: tl.mainEndFrame - 1, total: tl.durationInFrames },

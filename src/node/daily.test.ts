@@ -89,3 +89,34 @@ it("模型就绪但字体缺失时在耗时步骤前失败", async () => {
     expect(r.message).toContain("字体");
   }
 });
+it("片尾转场截断字幕时报告被截时长", async () => {
+  const { clippedByOutro } = await import("./daily");
+  const { compile } = await import("../core/compile");
+  const { Project } = await import("../core/schema");
+  const p = Project.parse({
+    version: 9,
+    revision: 0,
+    canvas: { fps: 30 },
+    assets: {
+      a: { kind: "video", path: "/a", probe: { durationMs: 16667 } },
+      o: { kind: "video", path: "/o", probe: { durationMs: 1333 } },
+    },
+    tracks: [
+      {
+        id: "main",
+        kind: "video",
+        main: true,
+        items: [{ id: "clip", type: "clip", asset: "a", inMs: 0, outMs: 16667 }],
+      },
+      {
+        id: "cap",
+        kind: "caption",
+        items: [{ id: "s", asset: "a", startMs: 16000, endMs: 16667, text: "末尾字幕" }],
+      },
+    ],
+    outro: { asset: "o", transitionIn: { type: "fade", durationMs: 300 } },
+  });
+  expect(clippedByOutro(compile(p))).toEqual([
+    { code: "CAPTION_CLIPPED_BY_OUTRO", id: "s", clippedMs: 300 },
+  ]);
+});

@@ -91,7 +91,7 @@ describe("每日模板", () => {
       coverBand: { color: "#00000099", top: 1068, height: 360 },
       captions: { maxChars: 9, maxWidth: 840 },
       coverFit: { stepPx: 4, minPx: 96 },
-      trim: { mode: "edges", keepMs: null },
+      trim: { mode: "edges", keepMs: null, outroGapMs: 160 },
       outro: { enabled: true, source: "account-outro-json", maxCount: 1 },
       delivery: {
         directoryTemplate: "/Users/clukay/Desktop/原片/{date}-{title}",
@@ -126,11 +126,15 @@ describe("每日模板", () => {
   });
   it("头尾共用留量可显式配置，片尾操作使用调用方提供的账号配置", async () => {
     expect(
+      DailyTemplate.parse({ ...DEFAULT_DAILY_TEMPLATE, trim: { mode: "edges", keepMs: null } }).trim
+        .outroGapMs,
+    ).toBe(160);
+    expect(
       DailyTemplate.parse({
         ...DEFAULT_DAILY_TEMPLATE,
         trim: { mode: "edges", keepMs: 250 },
       }).trim,
-    ).toEqual({ mode: "edges", keepMs: 250 });
+    ).toEqual({ mode: "edges", keepMs: 250, outroGapMs: 160 });
     for (const trim of [
       { mode: "edges", keepMs: -1 },
       { mode: "edges", keepMs: 1.5 },

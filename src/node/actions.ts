@@ -855,7 +855,9 @@ export async function transcribeProject(
   const scriptFile = join(dir, "script.txt");
   const script = o.script ?? (await readFile(scriptFile, "utf8").catch(() => undefined));
   const file = a.cache?.mez ? join(dir, a.cache.mez) : a.path;
-  const { heard, regions, text } = await transcribeFile(resolve(dir, file), { onLog: o.onLog });
+  const { heard, regions, text, lastTokenEndMs } = await transcribeFile(resolve(dir, file), {
+    onLog: o.onLog,
+  });
   let spoken = heard;
   let diffs: ScriptDiff[] = [];
   const normalized = script?.trim() ? normalizeScript(script) : null;
@@ -896,7 +898,7 @@ export async function transcribeProject(
     maxChars,
     usedScript: Boolean(normalized?.text.trim()),
     heard: text,
-    ...(regions.length ? { speechEndMs: regions.at(-1)?.endMs } : {}),
+    ...(lastTokenEndMs === undefined ? {} : { lastTokenEndMs }),
     ...(reconciled
       ? {
           extras: reconciled.extras,

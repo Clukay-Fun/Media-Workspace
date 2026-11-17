@@ -133,3 +133,51 @@ describe("今日字幕", () => {
     expect(r.captions.every((x) => x.charStartMs?.length === [...x.text].length)).toBe(true);
   });
 });
+
+it("断句避免拆开某个与句首助词", () => {
+  const make = (text: string) => ({
+    id: "s",
+    asset: "a",
+    text,
+    startMs: 0,
+    endMs: 5000,
+    highlights: [],
+  });
+  for (const text of [
+    "你才会拥有某个城市的户口",
+    "也就自动丧失了中国国籍",
+    "如果定居境外的中国公民",
+  ]) {
+    const r = splitDailyCaptions({
+      captions: [make(text)],
+      measureWidth: (s) => [...s].length * 90,
+    });
+    expect(r.failures).toEqual([]);
+    expect(r.captions.map((c) => c.text).join("")).toBe(text);
+    expect(r.captions.slice(1).some((c) => /^[的了着过吗呢吧啊嘛地得]/u.test(c.text))).toBe(false);
+    expect(
+      r.captions.some((c, i) => c.text.endsWith("某") && r.captions[i + 1]?.text.startsWith("个")),
+    ).toBe(false);
+  }
+});
+it("1117 两处长条保持原有边界", () => {
+  for (const [text, expected] of [
+    ["在我们接到的移民财产转移业务咨询中", ["在我们接到的", "移民财产转移", "业务咨询中"]],
+    ["最好是把材料认真梳理一遍", ["最好是把材料", "认真梳理一遍"]],
+  ] as const) {
+    const cap = {
+      id: "s",
+      asset: "a",
+      text,
+      startMs: 0,
+      endMs: 5000,
+      highlights: [],
+      charStartMs: [...text].map((_, i) => i * 200),
+    };
+    const r = splitDailyCaptions({ captions: [cap], measureWidth: (s) => [...s].length * 90 });
+    expect(r.failures).toEqual([]);
+    expect(r.captions.map((c) => c.text)).toEqual(expected);
+    for (let i = 1; i < r.captions.length; i++)
+      expect(r.captions[i]?.startMs).toBe(r.captions[i - 1]?.endMs);
+  }
+});

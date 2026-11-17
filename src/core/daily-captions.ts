@@ -142,6 +142,8 @@ export function splitDailyCaptions({
         ))
     )
       reason = "逐字时间无效";
+    const forbidPair = (k: number) =>
+      chars[k] === "个" && /[某哪这那每几一]/u.test(chars[k - 1] ?? "");
     for (let clause = 0; clause < boundaries.length - 1 && !reason; clause++) {
       const a = boundaries[clause] ?? 0,
         b = boundaries[clause + 1] ?? 0,
@@ -174,7 +176,9 @@ export function splitDailyCaptions({
       const allowed = new Set([
         a,
         b,
-        ...[...cost.keys()].filter((k) => chars[k - 1] !== "、" && chars[k] !== "、"),
+        ...[...cost.keys()].filter(
+          (k) => chars[k - 1] !== "、" && chars[k] !== "、" && !forbidPair(k),
+        ),
       ]);
       const best = new Map<number, { score: number; path: number[] }>([
         [a, { score: 0, path: [] }],
@@ -199,7 +203,10 @@ export function splitDailyCaptions({
             prev.score +
             0.3 +
             Math.max(0, n - 6) ** 2 * 0.15 +
-            (end < b ? (cost.get(end) ?? 0) : 0);
+            (end < b
+              ? (cost.get(end) ?? 0) +
+                (/^[的了着过吗呢吧啊嘛地得]$/u.test(chars[end] ?? "") ? 2 : 0)
+              : 0);
           if (score < (best.get(end)?.score ?? Infinity))
             best.set(end, { score, path: [...prev.path, end] });
         }
