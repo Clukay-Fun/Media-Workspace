@@ -4,4 +4,4 @@
 
 | 事项 | 谁在做 | 目录 / 分支 | 状态 | 下一步 |
 |---|---|---|---|---|
-| T4 今日视频交付与校验 | Codex | feat/daily-delivery（独立 worktree） | 进行中 | 实现原子发布并隔离验证；不合并、不推送 |
+| T5 今日字幕与标题 lint 窄修 | Codex | feat/daily-lint（独立 worktree） | 进行中 | 调整 lint 与测试；不合并、不推送 |
