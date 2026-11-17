@@ -87,7 +87,7 @@ export type DailyCaptionResult = {
   captions: Caption[];
   splits: { id: string; cuts: number[] }[];
   shortCues: { id: string; text: string }[];
-  estimated: { id: string }[];
+  estimated: { id: string; reason?: string }[];
   failures: { id: string; reason: string }[];
 };
 export function splitDailyCaptions({
@@ -120,7 +120,28 @@ export function splitDailyCaptions({
     failures: [],
   };
   const used = new Set(captions.map((c) => c.id));
-  for (const cap of captions) {
+  for (const [capIndex, original] of captions.entries()) {
+    const raw = original.charStartMs;
+    const prev = captions[capIndex - 1],
+      next = captions[capIndex + 1];
+    let estimateReason: string | undefined;
+    if (
+      raw &&
+      (raw.length !== [...original.text].length ||
+        raw.some((t, i) => !Number.isFinite(t) || (i > 0 && t < raw[i - 1]!)))
+    )
+      estimateReason = "逐字时间长度无效或出现倒退";
+    else if (raw?.some((t) => t < original.startMs || t >= original.endMs))
+      estimateReason = "逐字时间超出字幕范围";
+    else if (
+      raw?.some(
+        (t) =>
+          (prev && prev.startMs <= t && t < prev.endMs) ||
+          (next && next.startMs <= t && t < next.endMs),
+      )
+    )
+      estimateReason = "逐字时间与相邻字幕交错";
+    const cap = estimateReason ? { ...original, charStartMs: undefined } : original;
     const norm = normalize(cap.text),
       chars = [...norm.text],
       spans = highlightSpans(cap);
@@ -231,7 +252,8 @@ export function splitDailyCaptions({
     }
     if (chars.length < minPiece) result.shortCues.push({ id: cap.id, text: norm.text });
     const needsSplit = cuts.length > 1;
-    if (needsSplit && !cap.charStartMs) result.estimated.push({ id: cap.id });
+    if (estimateReason) result.estimated.push({ id: cap.id, reason: estimateReason });
+    else if (needsSplit && !cap.charStartMs) result.estimated.push({ id: cap.id });
     if (needsSplit) result.splits.push({ id: cap.id, cuts: cuts.slice(0, -1) });
     let from = 0;
     for (const [index, to] of cuts.entries()) {
@@ -253,7 +275,7 @@ export function splitDailyCaptions({
         endMs: to < chars.length ? (times[to] ?? cap.endMs) : cap.endMs,
         highlights: highlightsFor(slice, norm.indices.slice(from, to), spans),
       };
-      if (cap.charStartMs || needsSplit) item.charStartMs = times.slice(from, to);
+      if (cap.charStartMs || needsSplit || estimateReason) item.charStartMs = times.slice(from, to);
       result.captions.push(item);
       from = to;
     }

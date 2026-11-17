@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { compile } from "../core/compile";
 import { normalizeCaptionPunctuation, splitDailyCaptions } from "../core/daily-captions";
+import { missingLineContext } from "../core/daily-missing";
 import { parseDailyBlocks, selectDailyBlock } from "../core/daily-script";
 import { insertShortSpoken } from "../core/daily-spoken";
 import { planDailyTemplate } from "../core/daily-template";
@@ -438,6 +439,11 @@ export async function runDaily(options: Args) {
       checks.push(...lint.issues.filter((x) => x.code === "SPEED_NOT_LAYOUT"));
       warnings.push(...lint.issues.filter((x) => x.code !== "SPEED_NOT_LAYOUT"));
       const tl = compile(p);
+      review.missingLines = missingLineContext(
+        pre.block.bodyLines,
+        recognized.missingLines ?? [],
+        tl,
+      );
       const capTrack = p.tracks.find((t) => t.kind === "caption");
       if (capTrack?.kind === "caption") {
         const originalItems = capTrack.items;

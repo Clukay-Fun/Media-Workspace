@@ -181,3 +181,56 @@ it("1117 两处长条保持原有边界", () => {
       expect(r.captions[i]?.startMs).toBe(r.captions[i - 1]?.endMs);
   }
 });
+
+it("相邻字幕交错时按本条区间估算并分屏", () => {
+  const first = {
+    id: "s7",
+    asset: "a",
+    text: "地下钱庄安排不同的人收款",
+    startMs: 12460,
+    endMs: 13900,
+    highlights: [],
+    charStartMs: [
+      12520, 12640, 12880, 13000, 13180, 13300, 13420, 13540, 13660, 13780, 14680, 14800,
+    ],
+  };
+  const next = {
+    id: "s8",
+    asset: "a",
+    text: "在境内",
+    startMs: 13900,
+    endMs: 14800,
+    highlights: [],
+    charStartMs: [13960, 14380, 14500],
+  };
+  const result = splitDailyCaptions({
+    captions: [first, next],
+    measureWidth: (text) => [...text].length * 90,
+  });
+  expect(result.failures).toEqual([]);
+  expect(result.estimated).toEqual([{ id: "s7", reason: "逐字时间超出字幕范围" }]);
+  expect(
+    result.captions
+      .slice(0, -1)
+      .map((x) => x.text)
+      .join(""),
+  ).toBe(first.text);
+  expect(result.captions.every((x) => [...x.text].length <= 9)).toBe(true);
+});
+it("逐字时间倒退时使用比例估算", () => {
+  const c = {
+    id: "s",
+    asset: "a",
+    text: "今天说几个重要的问题",
+    startMs: 0,
+    endMs: 2000,
+    highlights: [],
+    charStartMs: [0, 200, 100, 400, 500, 600, 700, 800, 900, 1000],
+  };
+  const result = splitDailyCaptions({
+    captions: [c],
+    measureWidth: (text) => [...text].length * 90,
+  });
+  expect(result.estimated[0]?.reason).toMatch(/倒退/);
+  expect(result.failures).toEqual([]);
+});
