@@ -4,4 +4,4 @@
 
 | 事项 | 谁在做 | 目录 / 分支 | 状态 | 下一步 |
 |---|---|---|---|---|
-| T6 今日视频引擎与命令 | Codex | feat/daily-engine（独立 worktree） | 进行中 | 串接状态机与隔离验证；不合并、不推送 |
+| T6b 每日视频尾部与断句修正 | Codex | feat/daily-engine-fix（独立 worktree） | 进行中 | 修正并隔离验证；不合并、不推送 |
