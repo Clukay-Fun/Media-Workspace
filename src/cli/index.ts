@@ -33,6 +33,7 @@ import {
 } from "../node/actions";
 import { ASR_MODEL, asrModelDir, fetchAsrModel, hasAsrModel } from "../node/asr";
 import { runBatchManifest } from "../node/batch";
+import { exportDaily, runDaily } from "../node/daily";
 import {
   getDefaultOutro,
   getLayout,
@@ -889,6 +890,59 @@ cli.command("mcp", "以 MCP stdio 服务运行（给 Codex、Claude Code 等 AI 
     await runMcpStdio();
   }),
 );
+
+cli
+  .command("daily <date> [run]", "生成今日视频或导出已有 run")
+  .option("--video <path>", "原视频")
+  .option("--script <path>", "文案文件")
+  .option("--cover-at <ms>", "封面源时间")
+  .option("--export", "生成后导出")
+  .option("--replace", "替换已有交付")
+  .option("--deliver-root <dir>", "交付根目录")
+  .option("--json", "输出 JSON")
+  .action(
+    act(
+      async (
+        date: string,
+        run: string | undefined,
+        o: {
+          video?: string;
+          script?: string;
+          coverAt?: string;
+          export?: boolean;
+          replace?: boolean;
+          deliverRoot?: string;
+        },
+      ) => {
+        if (date === "export") {
+          if (!run) throw new UsageError("缺少 run 目录");
+          const result = await exportDaily(resolve(run), {
+            replace: o.replace,
+            deliverRoot: o.deliverRoot,
+          });
+          out(result);
+          if (!result.ok) process.exitCode = 1;
+          return;
+        }
+        if (!o.video || !o.script) throw new UsageError("需要 --video 和 --script");
+        const result = await runDaily({
+          date,
+          videoPath: resolve(o.video),
+          scriptPath: resolve(o.script),
+          coverAt: o.coverAt === undefined ? undefined : Number(o.coverAt),
+          export: o.export,
+          deliverRoot: o.deliverRoot,
+          onProgress: (s) => log(`${s.stage}: ${s.status}`),
+        });
+        out(result);
+        if (result.ok)
+          log(
+            `工程：${result.projectDir}\n审片：mw serve ${result.projectDir}\n请检查字幕、封面和质检提示`,
+          );
+        else process.exitCode = 1;
+      },
+    ),
+  );
 
 cli.help();
 cli.version("0.0.0");

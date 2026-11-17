@@ -48,7 +48,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import { coverCandidateTimes, fitCoverFont, scoreCoverCandidates } from "../core/daily-cover";
-import { DEFAULT_DAILY_TEMPLATE } from "../core/daily-template";
+import { type DailyTemplate, DEFAULT_DAILY_TEMPLATE } from "../core/daily-template";
 import type { Op } from "../core/ops";
 import { frameToMs } from "../core/time";
 import { measureDailyWidths } from "./daily-measure";
@@ -104,20 +104,32 @@ export async function prepareDailyCover(
   lines: [string, string],
   atMs: number,
   out: string,
-  opts: { fontPath: string; chromiumPath: string; tempRoot?: string },
+  opts: { fontPath: string; chromiumPath: string; tempRoot?: string; template?: DailyTemplate },
 ) {
   await assertSafeCoverProject(dir);
   const p = await loadProject(dir);
-  const sizes = [120, 116, 112, 108, 104, 100, 96];
+  const template = opts.template ?? DEFAULT_DAILY_TEMPLATE;
+  const sizes: number[] = [];
+  for (
+    let size = template.styles.cover.font.size;
+    size >= template.coverFit.minPx;
+    size -= template.coverFit.stepPx
+  )
+    sizes.push(size);
   const measured = new Map<number, Map<string, number>>();
   for (const size of sizes)
     measured.set(
       size,
       await measureDailyWidths(lines, { ...opts, fontSize: size, fontWeight: 900, stroke: 5 }),
     );
-  const fit = fitCoverFont(lines, (text, size) => measured.get(size)?.get(text) ?? NaN);
+  const fit = fitCoverFont(lines, (text, size) => measured.get(size)?.get(text) ?? NaN, {
+    start: template.styles.cover.font.size,
+    min: template.coverFit.minPx,
+    step: template.coverFit.stepPx,
+    maxWidth: template.styles.cover.layout.maxWidth,
+  });
   if (!fit.ok) throw new MwError("VALIDATION", `封面文字超宽：${JSON.stringify(fit.failures)}`);
-  const style = DEFAULT_DAILY_TEMPLATE.styles.cover;
+  const style = template.styles.cover;
   const ops: Op[] = [
     p.styles["daily-cover"]
       ? {
@@ -137,7 +149,7 @@ export async function prepareDailyCover(
         title: {
           template: "title-bar",
           style: "daily-cover",
-          props: { lines, bar: DEFAULT_DAILY_TEMPLATE.coverBand },
+          props: { lines, bar: template.coverBand },
         },
       },
     },

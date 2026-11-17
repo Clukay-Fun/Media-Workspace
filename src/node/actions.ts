@@ -10,7 +10,7 @@ import { coverView } from "../core/cover";
 import { croppedSize } from "../core/crop";
 import { MwError } from "../core/errors";
 import { type FramePlan, planFrame, typicalFace } from "../core/frame";
-import type { LayoutFace } from "../core/layout";
+import type { Layout, LayoutFace } from "../core/layout";
 import { lintProject } from "../core/lint";
 import { applyOps, Op } from "../core/ops";
 import { BUILTIN_STYLES } from "../core/presets";
@@ -429,7 +429,7 @@ export async function removeOutro(dir: string, o: Actor) {
 }
 
 /** 质检（docs/decisions/0007）：字号、安全区、字幕行数、遮挡、挡脸。都是警告，不阻止导出 */
-export async function lintDir(dir: string) {
+export async function lintDir(dir: string, snapshot?: Layout) {
   const p = await loadProject(dir);
   const faces: Record<string, NonNullable<Awaited<ReturnType<typeof readFaces>>>> = {};
   for (const [id, a] of Object.entries(p.assets)) {
@@ -467,7 +467,7 @@ export async function lintDir(dir: string) {
     ...lintProject(p, {
       styles,
       faces,
-      layout: await getLayout().catch(() => null),
+      layout: snapshot ?? (await getLayout().catch(() => null)),
       overlayBounds: (o, style) => overlayBounds(o, style, p.canvas.width, p.canvas.height),
       overlayStyle: (t) => TEMPLATES[t]?.meta.defaultStyle,
     }),
@@ -818,6 +818,7 @@ export async function transcribeProject(
     scriptLines?: boolean;
     scriptLinesHeard?: boolean;
     scriptTitle?: string;
+    layoutCaptionMaxChars?: number;
     mode?: "replace" | "append";
     baseRevision?: number;
     dryRun?: boolean;
@@ -847,7 +848,8 @@ export async function transcribeProject(
   const capStyle = p.styles[styleId] ?? builtinStyles(p.canvas)[styleId];
   const perLine = capStyle ? charsPerLine(capStyle) : 14;
   const fit = capStyle ? perLine * capStyle.layout.maxLines : 28;
-  const wanted = (await getLayout().catch(() => null))?.captionMaxChars ?? perLine;
+  const wanted =
+    o.layoutCaptionMaxChars ?? (await getLayout().catch(() => null))?.captionMaxChars ?? perLine;
   const maxChars = Math.min(o.maxChars ?? wanted, fit, 16);
 
   const scriptFile = join(dir, "script.txt");
@@ -894,6 +896,7 @@ export async function transcribeProject(
     maxChars,
     usedScript: Boolean(normalized?.text.trim()),
     heard: text,
+    ...(regions.length ? { speechEndMs: regions.at(-1)?.endMs } : {}),
     ...(reconciled
       ? {
           extras: reconciled.extras,
