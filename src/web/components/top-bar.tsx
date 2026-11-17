@@ -176,7 +176,6 @@ export function TopBar() {
         >
           <span className="export-fill" aria-hidden="true" />
           <Icon name="export" size={14} />
-          {daily && <span>导出成品（三件套）</span>}
         </button>
         {fontFallbacks.length > 0 && (
           <span className="font-export-summary" role="status" title="导出使用了字体回退">
