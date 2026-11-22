@@ -18,6 +18,7 @@ export function CaptionList() {
   const frame = useStore((s) => s.frame);
   const [editing, setEditing] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [merging, setMerging] = useState(false);
   const current = useRef<HTMLDivElement>(null);
   useEffect(() => {
     current.current?.scrollIntoView({ block: "nearest" });
@@ -25,7 +26,21 @@ export function CaptionList() {
   if (!tl || !project) return null;
   // 中间被剪开的字幕会分成几段显示，列表里只列一次。时间用编译后的 from。
   const captions = captionListEntries(tl.captions);
+  const selectedIndex = captions.findIndex((entry) => entry.id === selected);
+  const next = selectedIndex >= 0 ? captions[selectedIndex + 1] : undefined;
+  const head = selected ? findItem(project, selected) : null;
+  const tail = next ? findItem(project, next.id) : null;
   const visible = filterCaptionEntries(captions, query);
+  const mergeable =
+    visible.some((c) => c.id === selected) &&
+    visible.some((c) => c.id === next?.id) &&
+    head?.track.kind === "caption" &&
+    !head.track.locked &&
+    head.track === tail?.track &&
+    "startMs" in head.item &&
+    "startMs" in tail.item &&
+    head.item.asset === tail.item.asset &&
+    head.item.startMs <= tail.item.startMs;
   return (
     <div className="caption-list">
       <label className="search">
@@ -37,6 +52,25 @@ export function CaptionList() {
           onChange={(e) => setQuery(e.target.value)}
         />
       </label>
+      <button
+        type="button"
+        className="mini-btn"
+        disabled={!mergeable || merging}
+        title={mergeable ? next?.text : "请选择同一素材上有下一条字幕的未锁定字幕"}
+        onClick={async () => {
+          if (!selected || !next || !mergeable) return;
+          setMerging(true);
+          try {
+            await useStore
+              .getState()
+              .submit([{ op: "caption.merge", ids: [selected, next.id] }], "已与下一条字幕合并");
+          } finally {
+            setMerging(false);
+          }
+        }}
+      >
+        与下一条合并
+      </button>
       {visible.length === 0 && (
         <p className="caption-list-empty">
           {captions.length === 0 ? "还没有字幕" : "没有匹配的字幕"}

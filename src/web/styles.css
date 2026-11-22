@@ -6525,3 +6525,10 @@ button.change-target:hover .change-name {
     transform: scale(0.75);
   }
 }
+
+.project-switcher .daily-status-mark {
+  flex: none;
+  width: 1.3em;
+  text-align: center;
+  font-weight: 600;
+}

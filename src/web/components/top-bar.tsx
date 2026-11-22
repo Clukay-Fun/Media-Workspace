@@ -3,8 +3,35 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
 import { Icon } from "./icons";
 
-function displayProjectName(item: { name: string; daily?: boolean }) {
-  return item.daily ? item.name.replace(/ · 待审$/, "") : item.name;
+const statusMarks: Record<string, string> = {
+  待审: "○",
+  已导出: "✓",
+  有未导出的修改: "●",
+  运行中: "◷",
+  失败: "!",
+};
+
+function projectLabel(
+  item: { name: string; daily?: boolean; revision: number },
+  currentRevision?: number,
+) {
+  const at = item.name.lastIndexOf(" · ");
+  const suffix = item.name.slice(at + 3);
+  if (!item.daily || at < 0 || !Object.hasOwn(statusMarks, suffix))
+    return { name: item.name, status: "" };
+  const status =
+    suffix === "已导出" && currentRevision !== undefined && currentRevision !== item.revision
+      ? "有未导出的修改"
+      : suffix;
+  return { name: item.name.slice(0, at), status };
+}
+
+function StatusMark({ status }: { status: string }) {
+  return status ? (
+    <span className="daily-status-mark" role="img" aria-label={status} title={status}>
+      {statusMarks[status]}
+    </span>
+  ) : null;
 }
 
 /** 顶栏只承担工程切换、打开素材库和导出。 */
@@ -14,7 +41,10 @@ export function TopBar() {
   const projectId = useStore((s) => s.projectId);
   const projects = useStore((s) => s.projects);
   const activeProject = projects.find((item) => item.id === projectId);
-  const displayName = activeProject ? displayProjectName(activeProject) : name;
+  const label = activeProject
+    ? projectLabel(activeProject, project?.revision)
+    : { name, status: "" };
+  const displayName = label.name;
   const switchTarget = useStore((s) => s.switchTarget);
   const requestProjectSwitch = useStore((s) => s.requestProjectSwitch);
   const resolveProjectSwitch = useStore((s) => s.resolveProjectSwitch);
@@ -48,7 +78,9 @@ export function TopBar() {
   }, [switchOpen]);
   const filtered = useMemo(
     () =>
-      projects.filter((p) => p.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())),
+      projects.filter((p) =>
+        projectLabel(p).name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+      ),
     [projects, query],
   );
   const fontFallbacks = exportJob?.done
@@ -100,6 +132,7 @@ export function TopBar() {
             <h1 className="topbar-name" title={displayName}>
               {displayName || "载入中…"}
             </h1>
+            <StatusMark status={label.status} />
             <Icon name="chevronDown" size={14} />
           </button>
           {switchOpen && (
@@ -124,7 +157,10 @@ export function TopBar() {
                       requestProjectSwitch(item.id);
                     }}
                   >
-                    <span title={displayProjectName(item)}>{displayProjectName(item)}</span>
+                    <span title={projectLabel(item).name}>{projectLabel(item).name}</span>
+                    <StatusMark
+                      status={item.id === projectId ? label.status : projectLabel(item).status}
+                    />
                   </button>
                 ))}
                 {filtered.length === 0 && <p>没有匹配的工程</p>}
