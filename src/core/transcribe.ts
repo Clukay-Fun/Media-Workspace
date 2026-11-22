@@ -305,6 +305,10 @@ export function scriptLinesWithExtras(
     .filter(Boolean);
   const clean = (s: string) => [...s].filter((c) => !SILENT.test(c)).join("");
   const candidates: { text: string; chars: Spoken[]; kind: string }[] = [];
+  const scriptSlots = new Map<
+    number,
+    { candidate: (typeof candidates)[number]; charIndex: number; textIndex: number }
+  >();
   const missingLines: string[] = [];
   let cursor = 0;
   for (const text of texts) {
@@ -312,9 +316,19 @@ export function scriptLinesWithExtras(
     const matched = steps.some(
       (s) => s.i >= cursor && s.i < cursor + length && (s.t === "=" || s.t === "~"),
     );
-    if (matched)
-      candidates.push({ text, chars: spoken.slice(cursor, cursor + length), kind: "script" });
-    else missingLines.push(text);
+    if (matched) {
+      const candidate = { text, chars: spoken.slice(cursor, cursor + length), kind: "script" };
+      candidates.push(candidate);
+      if (options.keepShortExtras) {
+        let charIndex = 0;
+        for (const [textIndex, ch] of [...text].entries()) {
+          if (SILENT.test(ch)) continue;
+          if (charIndex > 0)
+            scriptSlots.set(cursor + charIndex, { candidate, charIndex, textIndex });
+          charIndex++;
+        }
+      }
+    } else missingLines.push(text);
     cursor += length;
   }
   const ignored: { text: string; atMs: number }[] = [];
@@ -339,11 +353,14 @@ export function scriptLinesWithExtras(
     }
     return 1 - (row[y.length] ?? 0) / Math.max(x.length, y.length, 1);
   };
+  const inlineExtras: { slot: NonNullable<ReturnType<typeof scriptSlots.get>>; chars: Spoken[] }[] =
+    [];
   for (let k = 0; k < steps.length; ) {
     if (steps[k]?.t !== "+") {
       k++;
       continue;
     }
+    const first = k;
     const chars: Spoken[] = [];
     while (steps[k]?.t === "+") {
       const h = heard[steps[k]!.j];
@@ -357,6 +374,12 @@ export function scriptLinesWithExtras(
         if ([...text].every((c) => DAILY_FILLER_CHARS.has(c))) droppedFillers.push({ text, atMs });
         else spokenAdditions.push({ text, atMs, charStartMs: chars.map((c) => c.startMs) });
       } else ignored.push({ text, atMs });
+      continue;
+    }
+    const slot = scriptSlots.get(steps[first]!.i);
+    if (slot && steps[first - 1]?.t === "=" && steps[k]?.t === "=") {
+      inlineExtras.push({ slot, chars });
+      extras.push({ text, atMs: chars[0]!.startMs, source: "inline" });
       continue;
     }
     if (titleLines.length > 0 && similar(text, clean(titleLines.join(""))) >= 0.8) {
@@ -374,6 +397,13 @@ export function scriptLinesWithExtras(
       candidates.push({ text, chars, kind: "heard" });
       extras.push({ text, atMs: chars[0]?.startMs ?? 0, source: "heard" });
     }
+  }
+  // 从后往前插入，保留多个增词各自的原文索引和逐字时间。
+  for (const { slot, chars } of inlineExtras.reverse()) {
+    const letters = [...slot.candidate.text];
+    letters.splice(slot.textIndex, 0, ...chars.map((c) => c.c));
+    slot.candidate.text = letters.join("");
+    slot.candidate.chars.splice(slot.charIndex, 0, ...chars);
   }
   candidates.sort((a, b) => (a.chars[0]?.startMs ?? 0) - (b.chars[0]?.startMs ?? 0));
   let previous = 0;

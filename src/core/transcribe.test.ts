@@ -22,6 +22,14 @@ const say = (text: string, fromMs: number, punct: Record<number, string> = {}) =
   [...text].map((c, i) => ({ c, startMs: fromMs + i * 180, punct: punct[i] ?? "" }));
 
 describe("文稿逐行字幕", () => {
+  it("每日模式按口播位置补入句内长词，行间独立口播保持单条", () => {
+    const heard = say("不同的人在境内收款然后呢继续", 1000);
+    const result = scriptLinesWithExtras("不同的人收款\n继续", "", heard, {
+      keepShortExtras: true,
+    });
+    expect(result.lines.map((l) => l.text)).toEqual(["不同的人在境内收款", "然后呢", "继续"]);
+    expect(result.lines[0]?.charStartMs).toEqual(heard.slice(0, 9).map((c) => c.startMs));
+  });
   it("标题口播拆为两条并忽略短口头语", () => {
     const result = scriptLinesWithExtras(
       "我觉得\n这是重点",

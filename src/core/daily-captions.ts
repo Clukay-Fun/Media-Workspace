@@ -96,12 +96,14 @@ export function splitDailyCaptions({
   maxChars = 9,
   minPiece = 3,
   boxWidth = 840,
+  inlineTimes = [],
 }: {
   captions: readonly Caption[];
   measureWidth: (text: string) => number;
   maxChars?: number;
   minPiece?: number;
   boxWidth?: number;
+  inlineTimes?: readonly number[];
 }): DailyCaptionResult {
   if (
     !Number.isInteger(maxChars) ||
@@ -121,6 +123,7 @@ export function splitDailyCaptions({
   };
   const used = new Set(captions.map((c) => c.id));
   for (const [capIndex, original] of captions.entries()) {
+    const preferFewer = inlineTimes.some((t) => original.charStartMs?.includes(t));
     const raw = original.charStartMs;
     const prev = captions[capIndex - 1],
       next = captions[capIndex + 1];
@@ -228,7 +231,13 @@ export function splitDailyCaptions({
               ? (cost.get(end) ?? 0) +
                 (/^[的了着过吗呢吧啊嘛地得]$/u.test(chars[end] ?? "") ? 2 : 0)
               : 0);
-          if (score < (best.get(end)?.score ?? Infinity))
+          const current = best.get(end);
+          const count = prev.path.length + 1;
+          if (
+            !current ||
+            (preferFewer && count < current.path.length) ||
+            ((!preferFewer || count === current.path.length) && score < current.score)
+          )
             best.set(end, { score, path: [...prev.path, end] });
         }
       }
