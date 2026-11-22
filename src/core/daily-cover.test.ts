@@ -3,10 +3,10 @@ import { coverCandidateTimes, fitCoverFont, scoreCoverCandidates } from "./daily
 
 it("候选帧对齐去重，短片报告不足", () => {
   const x = coverCandidateTimes({ speechEndMs: 18040, durationMs: 20074 });
-  expect(x.centerMs).toBe(18340);
-  expect(x.candidates.map((c) => c.frame)).toEqual([544, 547, 550, 553, 556]);
+  expect(x.centerMs).toBe(19140);
+  expect(x.candidates.map((c) => c.frame)).toEqual([568, 574, 580]);
   expect(coverCandidateTimes({ speechEndMs: 0, durationMs: 100 }).candidates.length).toBeLessThan(
-    5,
+    3,
   );
   expect(coverCandidateTimes({ speechEndMs: 990, durationMs: 1000 }).reason).toBeTruthy();
 });

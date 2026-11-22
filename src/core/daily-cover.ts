@@ -21,18 +21,16 @@ export function coverCandidateTimes({
   // 留两帧用于动作量前后比较；短视频仍返回可用的中心帧。
   const lo = Math.min(2, lastFrame),
     hi = Math.max(lo, lastFrame - 2);
-  const centerMs = speechEndMs + 300;
+  const centerMs = speechEndMs + 1100;
   const frames = [
     ...new Set(
-      [-200, -100, 0, 100, 200].map((offset) =>
-        Math.max(lo, Math.min(hi, msToFrame(centerMs + offset, fps))),
-      ),
+      [-200, 0, 200].map((offset) => Math.max(lo, Math.min(hi, msToFrame(centerMs + offset, fps)))),
     ),
   ];
   return {
     centerMs,
     candidates: frames.map((frame) => ({ frame, atMs: frameToMs(frame, fps) })),
-    reason: frames.length < 5 ? "视频边界导致候选帧重复" : null,
+    reason: frames.length < 3 ? "视频边界导致候选帧重复" : null,
   };
 }
 

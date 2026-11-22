@@ -6,26 +6,50 @@ import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
+type MeasureOptions = {
+  fontPath: string;
+  chromiumPath: string;
+  tempRoot?: string;
+  fontSize?: number;
+  fontWeight?: number;
+  stroke?: number;
+};
 /** 真实 Chromium 度量布局宽度与描边后墨迹宽度，取较大值。 */
 export async function measureDailyWidths(
   texts: readonly string[],
-  options: {
-    fontPath: string;
-    chromiumPath: string;
-    tempRoot?: string;
-    fontSize?: number;
-    fontWeight?: number;
-    stroke?: number;
-  },
+  options: MeasureOptions,
 ): Promise<Map<string, number>> {
+  const size = options.fontSize ?? 94;
+  const widths = await measureDailySizes(texts, [size], options);
+  return widths.get(size)!;
+}
+
+export async function measureDailySizes(
+  texts: readonly string[],
+  sizes: readonly number[],
+  options: MeasureOptions,
+): Promise<Map<number, Map<string, number>>> {
   const dir = await mkdtemp(join(options.tempRoot ?? tmpdir(), "mw-daily-measure-"));
   const font = await readFile(options.fontPath);
   const data = JSON.stringify([...new Set(texts)]).replaceAll("<", "\\u003c");
-  const size = options.fontSize ?? 94;
   const weight = options.fontWeight ?? 600;
   const stroke = options.stroke ?? 3;
   const html = `<!doctype html><meta charset="utf-8"><style>@font-face{font-family:Daily;src:url(data:font/woff2;base64,${font.toString("base64")});font-weight:${weight}}</style><pre id="result">pending</pre><script>
-(async()=>{try { await document.fonts.load('${weight} ${size}px Daily'); if(!document.fonts.check('${weight} ${size}px Daily')) throw Error('font unavailable'); const ctx=document.createElement('canvas').getContext('2d');ctx.font='${weight} ${size}px Daily'; document.getElementById('result').textContent=JSON.stringify(${data}.map(text=>[text,Math.max(ctx.measureText(text).width,ctx.measureText(text).actualBoundingBoxLeft+ctx.measureText(text).actualBoundingBoxRight+${stroke * 2})])); }catch(e){ document.getElementById('result').textContent='ERROR:'+e.message; }})();</script>`;
+(async () => {
+  try {
+    await document.fonts.load('${weight} 94px Daily');
+    if (!document.fonts.check('${weight} 94px Daily')) throw Error('font unavailable');
+    const ctx = document.createElement('canvas').getContext('2d');
+    const rows = ${JSON.stringify(sizes)}.map(size => {
+      ctx.font = '${weight} ' + size + 'px Daily';
+      return [size, ${data}.map(text => {
+        const m = ctx.measureText(text);
+        return [text, Math.max(m.width, m.actualBoundingBoxLeft + m.actualBoundingBoxRight + ${stroke * 2})];
+      })];
+    });
+    document.getElementById('result').textContent = JSON.stringify(rows);
+  } catch(e) { document.getElementById('result').textContent = 'ERROR:' + e.message; }
+})();</script>`;
   const file = join(dir, "measure.html");
   await writeFile(file, html);
   const { stdout } = await run(
@@ -50,8 +74,8 @@ export async function measureDailyWidths(
     .replaceAll("&lt;", "<")
     .replaceAll("&gt;", ">")
     .replaceAll("&amp;", "&");
-  const values: [string, number][] = JSON.parse(decoded);
-  return new Map(values);
+  const values: [number, [string, number][]][] = JSON.parse(decoded);
+  return new Map(values.map(([size, widths]) => [size, new Map(widths)]));
 }
 
 /** 预先测量所有不超过 maxChars 的候选片段，供纯函数同步查表。 */

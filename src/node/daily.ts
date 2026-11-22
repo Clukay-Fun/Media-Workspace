@@ -297,7 +297,9 @@ export async function runDaily(options: Args) {
         (track?.kind === "caption" ? Math.max(...track.items.map((c) => c.endMs)) : 0);
       if (recognized.lastTokenEndMs === undefined)
         warnings.push("识音未提供最后一字时长，封面时间使用字幕末端估算");
+      const candidateStart = Date.now();
       const candidates = await candidateScores(options.videoPath, end, pre.probe.durationMs);
+      const candidateMs = Date.now() - candidateStart;
       const chosen =
         options.coverAt ??
         candidates.candidates.find((c) => c.frame === candidates.recommended)?.atMs;
@@ -315,7 +317,12 @@ export async function runDaily(options: Args) {
         },
       );
       await coverPngToJpg(join(workDir, "cover.png"), join(workDir, "cover.jpg"));
-      return { sourceAtMs: chosen, fontSize: rendered.fit.size, candidates };
+      return {
+        sourceAtMs: chosen,
+        fontSize: rendered.fit.size,
+        timings: { candidateMs, measureMs: rendered.measureMs, renderMs: rendered.renderMs },
+        candidates,
+      };
     });
     await step("裁头尾", async () => {
       await removeSilenceProject(projectDir, {
@@ -366,6 +373,7 @@ export async function runDaily(options: Args) {
       });
       const result = splitDailyCaptions({
         captions: inserted.captions,
+        inlineTimes: recognized.extras?.filter((e) => e.source === "inline").map((e) => e.atMs),
         measureWidth: (t) => widths.get(t) ?? NaN,
       });
       const failedIds = new Set(result.failures.map((f) => f.id));

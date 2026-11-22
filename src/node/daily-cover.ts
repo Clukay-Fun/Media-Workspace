@@ -51,7 +51,7 @@ import { coverCandidateTimes, fitCoverFont, scoreCoverCandidates } from "../core
 import { type DailyTemplate, DEFAULT_DAILY_TEMPLATE } from "../core/daily-template";
 import type { Op } from "../core/ops";
 import { frameToMs } from "../core/time";
-import { measureDailyWidths } from "./daily-measure";
+import { measureDailySizes } from "./daily-measure";
 import { applyToProject, loadProject } from "./store";
 
 const run = promisify(execFile);
@@ -116,12 +116,9 @@ export async function prepareDailyCover(
     size -= template.coverFit.stepPx
   )
     sizes.push(size);
-  const measured = new Map<number, Map<string, number>>();
-  for (const size of sizes)
-    measured.set(
-      size,
-      await measureDailyWidths(lines, { ...opts, fontSize: size, fontWeight: 900, stroke: 5 }),
-    );
+  const measureStart = Date.now();
+  const measured = await measureDailySizes(lines, sizes, { ...opts, fontWeight: 900, stroke: 5 });
+  const measureMs = Date.now() - measureStart;
   const fit = fitCoverFont(lines, (text, size) => measured.get(size)?.get(text) ?? NaN, {
     start: template.styles.cover.font.size,
     min: template.coverFit.minPx,
@@ -155,8 +152,9 @@ export async function prepareDailyCover(
     },
   ];
   await applyToProject(dir, { ops, baseRevision: p.revision, source: "cli", actor: "daily-cover" });
+  const renderStart = Date.now();
   const output = await exportDailyCover(dir, out);
-  return { ...output, fit };
+  return { ...output, fit, measureMs, renderMs: Date.now() - renderStart };
 }
 export async function coverPngToJpg(png: string, jpg: string) {
   await run(process.env.MW_FFMPEG ?? "ffmpeg", [
