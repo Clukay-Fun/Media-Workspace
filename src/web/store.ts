@@ -2,6 +2,8 @@ import { create } from "zustand";
 import type {
   AvailableProject,
   EditorState,
+  ExportEvent,
+  ExportStarted,
   FontCatalogResponse,
   FontWarning,
   HistoryResponse,
@@ -52,6 +54,7 @@ export type AiChange = { actor: string; revision: number; changed: string[] };
 export type Toast = { id: number; text: string; tone: "info" | "error" };
 
 export type ExportJob = {
+  jobId?: string;
   progress: number;
   done: boolean;
   file?: string;
@@ -62,6 +65,7 @@ export type ExportJob = {
 type State = {
   api: Api;
   projectId: string | null;
+  daily: boolean;
   projects: AvailableProject[];
   switchTarget: string | null;
   commentDraft: {
@@ -99,6 +103,7 @@ type State = {
   flash: { ids: string[]; at: number } | null;
   aiChange: AiChange | null;
   exportJob: ExportJob | null;
+  dailyExportConfirmation: { revision: number; target: string } | null;
   toasts: Toast[];
   sideTab: SideTab;
   leftTab: LeftTab;
@@ -142,7 +147,8 @@ type State = {
   addComment(c: NewComment): Promise<boolean>;
   setCommentStatus(id: string, status: "open" | "resolved"): Promise<void>;
   startExport(): Promise<void>;
-  startDailyExport(revision: number, replace: boolean): Promise<void>;
+  requestDailyExport(): Promise<void>;
+  resolveDailyExport(replace: boolean): Promise<void>;
   select(id: string | null, opts?: { reveal?: boolean }): void;
   seek(frame: number): void;
   setFrame(frame: number): void;
@@ -175,6 +181,7 @@ export function createWorkbenchStore(initialApi: Api = httpApi) {
   let baseApi = initialApi;
   let unsubscribeEvents: (() => void) | null = null;
   let requestGeneration = 0;
+  let dailyStatusRequest = 0;
   let layoutGeneration = 0;
   let pendingWrites = 0;
   const writeFailures = new Map<number, string[]>();
@@ -235,11 +242,84 @@ export function createWorkbenchStore(initialApi: Api = httpApi) {
       }
     };
 
+    const applyExportEvent = (e: ExportEvent, generation: number) => {
+      if (requestGeneration !== generation) return;
+      const s = get();
+      const job = s.exportJob;
+      if (job?.jobId === e.jobId && (job.done || (!e.done && e.progress < job.progress))) return;
+      if (job?.jobId && !job.done && job.jobId !== e.jobId) return;
+      set({
+        exportJob: {
+          jobId: e.jobId,
+          progress: e.progress,
+          done: e.done,
+          file: e.file,
+          error: e.error?.message,
+          fontWarnings: e.fontWarnings,
+        },
+      });
+      if (!e.done) return;
+      if (!e.error)
+        void s.api
+          .projects()
+          .then((r) => {
+            if (requestGeneration === generation) set({ projects: r.projects });
+          })
+          .catch(() => {});
+      const stale = e.stale
+        ? `，基于 r${e.revision}，当前 r${s.project?.revision}，需重新导出`
+        : "";
+      s.toast(
+        e.error
+          ? `导出失败：${e.stage ?? ""} ${e.error.message} ${e.hint ?? ""}`
+          : `已导出：${e.file} ${(e.files ?? []).join("、")}${stale}`,
+        e.error ? "error" : "info",
+      );
+    };
+
+    const syncExportStatus = async (api: Api, jobId: string, generation: number) => {
+      const isCurrent = () =>
+        requestGeneration === generation &&
+        get().exportJob?.jobId === jobId &&
+        !get().exportJob?.done;
+      try {
+        const { job } = await api.exportStatus(jobId);
+        if (isCurrent() && job.jobId === jobId) applyExportEvent(job, generation);
+      } catch (e) {
+        if (isCurrent() && e instanceof ApiFailure && e.code === "NOT_FOUND") {
+          set({ exportJob: null });
+          get().toast("导出任务记录已失效，请检查成品后重试", "error");
+        }
+      }
+    };
+
+    const launchExport = async (start: (api: Api) => Promise<ExportStarted>) => {
+      const { api, projectId, exportJob } = get();
+      if (!projectId || (exportJob && !exportJob.done)) return;
+      const generation = requestGeneration;
+      set({ exportJob: { progress: 0, done: false } });
+      try {
+        const { jobId } = await start(api);
+        if (requestGeneration !== generation) return;
+        // 完成事件可能比 POST 响应先到。
+        const job = get().exportJob;
+        if (job?.jobId === jobId && job.done) return;
+        if (job?.jobId !== jobId) set({ exportJob: { jobId, progress: 0, done: false } });
+        void syncExportStatus(api, jobId, generation);
+      } catch (e) {
+        if (requestGeneration !== generation || get().exportJob?.jobId) return;
+        set({ exportJob: null });
+        fail(e, projectId, generation);
+      }
+    };
+
     const onEvent = (e: LiveEvent, id: string, generation: number) => {
       if (generation !== requestGeneration || get().projectId !== id || e.projectId !== id) return;
       const s = get();
       if (e.type === "hello") {
         if (e.revision !== s.project?.revision) void s.refresh();
+        if (s.exportJob?.jobId && !s.exportJob.done)
+          void syncExportStatus(s.api, s.exportJob.jobId, generation);
         return;
       }
       if (e.type === "review") {
@@ -249,27 +329,7 @@ export function createWorkbenchStore(initialApi: Api = httpApi) {
         return;
       }
       if (e.type === "export") {
-        set({
-          exportJob: {
-            progress: e.progress,
-            done: e.done,
-            file: e.file,
-            error: e.error?.message,
-            fontWarnings: e.fontWarnings,
-          },
-        });
-        if (e.done) {
-          if (!e.error) void s.api.projects().then((r) => set({ projects: r.projects }));
-          const stale = e.stale
-            ? `，基于 r${e.revision}，当前 r${get().project?.revision}，需重新导出`
-            : "";
-          s.toast(
-            e.error
-              ? `导出失败：${e.stage ?? ""} ${e.error.message} ${e.hint ?? ""}`
-              : `已导出：${e.file} ${(e.files ?? []).join("、")}${stale}`,
-            e.error ? "error" : "info",
-          );
-        }
+        applyExportEvent(e, generation);
         return;
       }
       if (e.revision === s.project?.revision) return;
@@ -342,6 +402,7 @@ export function createWorkbenchStore(initialApi: Api = httpApi) {
       set({
         api,
         projectId: id,
+        daily: false,
         switchTarget: null,
         commentDraft: null,
         name: "",
@@ -364,6 +425,7 @@ export function createWorkbenchStore(initialApi: Api = httpApi) {
         flash: null,
         aiChange: null,
         exportJob: null,
+        dailyExportConfirmation: null,
         reviewedRev: null,
         editor: null,
         cropEditing: null,
@@ -462,6 +524,7 @@ export function createWorkbenchStore(initialApi: Api = httpApi) {
     return {
       api: httpApi,
       projectId: null,
+      daily: false,
       projects: [],
       switchTarget: null,
       commentDraft: null,
@@ -485,6 +548,7 @@ export function createWorkbenchStore(initialApi: Api = httpApi) {
       flash: null,
       aiChange: null,
       exportJob: null,
+      dailyExportConfirmation: null,
       toasts: [],
       sideTab: "props",
       leftTab: "assets",
@@ -512,8 +576,7 @@ export function createWorkbenchStore(initialApi: Api = httpApi) {
             if (closed || generation !== requestGeneration) return;
             set({ projects });
             const queryId = new URL(window.location.href).searchParams.get("project");
-            const selected =
-              projects.find((project) => project.id === queryId)?.id ?? projects[0]?.id;
+            const selected = queryId || projects[0]?.id;
             if (selected) void switchToProject(selected);
             else set({ loadError: "默认工程目录中没有可打开的工程" });
           })
@@ -578,6 +641,7 @@ export function createWorkbenchStore(initialApi: Api = httpApi) {
             name: p.name,
             dir: p.dir ?? null,
             project: p.project,
+            daily: p.daily === true,
             preview: v.props,
             fontWarnings: v.fontWarnings ?? [],
             fontCatalog: f.fonts,
@@ -716,39 +780,38 @@ export function createWorkbenchStore(initialApi: Api = httpApi) {
         }
       },
 
-      async startDailyExport(revision, replace) {
-        if (get().exportJob && !get().exportJob?.done) return;
-        const { api, projectId } = get();
+      async requestDailyExport() {
+        const { api, project, projectId, daily, exportJob, dailyExportConfirmation } = get();
+        if (
+          !project ||
+          !projectId ||
+          !daily ||
+          dailyExportConfirmation ||
+          (exportJob && !exportJob.done)
+        )
+          return;
         const generation = requestGeneration;
+        const check = ++dailyStatusRequest;
         try {
-          set({ exportJob: { progress: 0, done: false } });
-          await api.dailyExport(revision, replace);
+          const status = await api.dailyExportStatus();
+          if (generation !== requestGeneration || check !== dailyStatusRequest) return;
+          if (status.exists)
+            set({ dailyExportConfirmation: { revision: project.revision, target: status.target } });
+          else await launchExport((api) => api.dailyExport(project.revision, false));
         } catch (e) {
-          if (generation === requestGeneration && get().projectId === projectId) {
-            set({ exportJob: null });
-            fail(e, projectId, generation);
-          }
+          if (generation === requestGeneration && check === dailyStatusRequest)
+            get().toast(`导出检查失败：${String(e)}`, "error");
         }
       },
 
-      async startExport() {
-        if (get().exportJob && !get().exportJob?.done) return;
-        const { api, projectId } = get();
-        const generation = requestGeneration;
-        try {
-          set({ exportJob: { progress: 0, done: false } });
-          await api.exportVideo();
-        } catch (e) {
-          if (
-            generation === requestGeneration &&
-            get().projectId === projectId &&
-            !get().exportJob?.done
-          ) {
-            set({ exportJob: null });
-            fail(e, projectId, generation);
-          }
-        }
+      async resolveDailyExport(replace) {
+        const confirmation = get().dailyExportConfirmation;
+        if (!confirmation) return;
+        set({ dailyExportConfirmation: null });
+        if (replace) await launchExport((api) => api.dailyExport(confirmation.revision, true));
       },
+
+      startExport: () => launchExport((api) => api.exportVideo()),
 
       select: (id, opts) =>
         set((s) => ({

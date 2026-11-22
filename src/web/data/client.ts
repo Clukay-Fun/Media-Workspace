@@ -7,6 +7,7 @@ import {
   type EditorResponse,
   type EditorState,
   type ExportStarted,
+  type ExportStatus,
   type FontCatalogResponse,
   type HistoryResponse,
   type ImportAssetResponse,
@@ -56,6 +57,7 @@ export type Api = {
   comment(req: CommentRequest): Promise<CommentResponse>;
   setComment(id: string, req: CommentStatusRequest): Promise<CommentResponse>;
   exportVideo(): Promise<ExportStarted>;
+  exportStatus(jobId: string): Promise<ExportStatus>;
   dailyExportStatus(): Promise<{ ok: true; exists: boolean; target: string }>;
   dailyExport(revision: number, replace: boolean): Promise<ExportStarted>;
   cover(): Promise<CoverResponse>;
@@ -139,6 +141,7 @@ function createHttpApi(projectId: string | null): Api {
     comment: (body) => req(ROUTES.comments, { body }),
     setComment: (id, body) => req(ROUTES.comment(id), { body }),
     exportVideo: () => req(ROUTES.export, { body: {} }),
+    exportStatus: (jobId) => req(ROUTES.exportJob(jobId)),
     dailyExportStatus: () => req("/api/daily-export"),
     dailyExport: (revision, replace) => req("/api/daily-export", { body: { revision, replace } }),
     cover: () => req(ROUTES.cover, { body: {} }),

@@ -16,7 +16,16 @@ it("每日导出默认不覆盖，确认替换透传，运行中拒绝并发", a
     exports: jobs,
     register: (x: string) => x,
   };
-  const app = createApp({ resolveProject: async () => p });
+  let activeJobs = jobs;
+  const app = createApp({
+    resolveProject: async (id) =>
+      id === p.id ? { ...p, exports: activeJobs } : { ...p, id, exports: otherJobs },
+  });
+  const otherJobs = createExportJobs("/tmp/other-project", bus);
+  const status = (jobId: string, project = p.id) =>
+    app.request(`http://127.0.0.1:5170/api/export/${jobId}?project=${project}`, {
+      headers: { host: "127.0.0.1:5170" },
+    });
   const request = (replace?: boolean) =>
     app.request("http://127.0.0.1:5170/api/daily-export?project=20261115-test", {
       method: "POST",
@@ -30,7 +39,11 @@ it("每日导出默认不覆盖，确认替换透传，运行中拒绝并发", a
         resolve = r;
       }),
   );
-  expect((await request()).status).toBe(200);
+  const started = await request();
+  expect(started.status).toBe(200);
+  const { jobId } = await started.json();
+  expect(await (await status(jobId)).json()).toMatchObject({ job: { jobId, done: false } });
+  expect((await status(jobId, "other")).status).toBe(404);
   expect(mock.run).toHaveBeenCalledWith(
     "/tmp/run",
     expect.objectContaining({ revision: 7, replace: false }),
@@ -38,11 +51,15 @@ it("每日导出默认不覆盖，确认替换透传，运行中拒绝并发", a
   expect((await request()).status).toBe(409);
   resolve({ ok: false, code: "EXISTS", stage: "准备", message: "已有成品", hint: "确认替换" });
   await vi.waitFor(() => expect(jobs.running()).toBeNull());
+  activeJobs = createExportJobs(p.dir, createBus());
+  expect(await (await status(jobId)).json()).toMatchObject({
+    job: { jobId, done: true, error: { code: "EXISTS" } },
+  });
   expect((await request(true)).status).toBe(200);
   expect(mock.run).toHaveBeenLastCalledWith(
     "/tmp/run",
     expect.objectContaining({ revision: 7, replace: true }),
   );
   resolve({ ok: true, deliverDir: "/tmp/out", files: [], revision: 7, stale: false });
-  await vi.waitFor(() => expect(jobs.running()).toBeNull());
+  await vi.waitFor(() => expect(activeJobs.running()).toBeNull());
 });

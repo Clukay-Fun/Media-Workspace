@@ -3,7 +3,7 @@ import { EditorState } from "../core/api";
 import { Layout } from "../core/layout";
 import { Review } from "../core/review";
 import { Project } from "../core/schema";
-import type { Api } from "./data/client";
+import type { Api, LiveEvent } from "./data/client";
 import { createWorkbenchStore } from "./store";
 
 function deferred<T>() {
@@ -196,6 +196,118 @@ describe("工程切换异步隔离", () => {
     store.setState({ exportJob: { progress: 1, done: true } });
     store.getState().requestProjectSwitch("B");
     await vi.waitFor(() => expect(store.getState().projectId).toBe("B"));
+  });
+
+  it.each([true, false])("切换后丢弃旧工程的导出检查结果（存在成品 %s）", async (exists) => {
+    installWindow();
+    const check = deferred<Awaited<ReturnType<Api["dailyExportStatus"]>>>();
+    const dailyExport = vi.fn(async () => ({ ok: true as const, jobId: "job" }));
+    const store = storeOnA((id) => ({
+      dailyExport,
+      ...(id === "A" ? { dailyExportStatus: () => check.promise } : {}),
+    }));
+    store.setState({ daily: true });
+    const checking = store.getState().requestDailyExport();
+    store.getState().requestProjectSwitch("B");
+    await vi.waitFor(() => expect(store.getState().projectId).toBe("B"));
+    check.resolve({ ok: true, exists, target: "/out/a" });
+    await checking;
+    expect(store.getState().dailyExportConfirmation).toBeNull();
+    expect(dailyExport).not.toHaveBeenCalled();
+  });
+
+  it("替换使用检查时的 revision，切换工程后旧确认失效", async () => {
+    installWindow();
+    const dailyExport = vi.fn(async () => ({ ok: true as const, jobId: "job" }));
+    const store = storeOnA(() => ({
+      dailyExport,
+      dailyExportStatus: async () => ({ ok: true, exists: true, target: "/out/a" }),
+    }));
+    store.setState({ daily: true });
+    await store.getState().requestDailyExport();
+    expect(store.getState().dailyExportConfirmation).toEqual({ revision: 0, target: "/out/a" });
+    store.getState().requestProjectSwitch("B");
+    await vi.waitFor(() => expect(store.getState().projectId).toBe("B"));
+    await store.getState().resolveDailyExport(true);
+    expect(dailyExport).not.toHaveBeenCalled();
+
+    store.setState({ daily: true });
+    await store.getState().requestDailyExport();
+    store.setState({ project: { ...emptyProject(), revision: 1 } });
+    await store.getState().resolveDailyExport(true);
+    expect(dailyExport).toHaveBeenCalledExactlyOnceWith(0, true);
+  });
+
+  it("重连后找回错过的导出结果，并解除工程切换限制", async () => {
+    installWindow();
+    let onEvent: (event: LiveEvent) => void = () => {};
+    let onStatus: (live: boolean) => void = () => {};
+    let done = false;
+    const exportStatus = vi.fn(async (jobId: string) => ({
+      ok: true as const,
+      job: {
+        type: "export" as const,
+        jobId,
+        progress: done ? 1 : 0,
+        done,
+        ...(done ? { file: "/out/a" } : {}),
+      },
+    }));
+    const api = createApi((id) =>
+      id === "A"
+        ? {
+            subscribe(event, status) {
+              onEvent = event;
+              onStatus = status;
+              return () => {};
+            },
+            exportStatus,
+            dailyExportStatus: async () => ({ ok: true, exists: false, target: "/out/a" }),
+            dailyExport: async () => ({ ok: true, jobId: "daily-a" }),
+            project: async () => ({ ok: true, id, name: id, project: emptyProject(), daily: true }),
+          }
+        : {},
+    );
+    const store = createWorkbenchStore(api);
+    store.setState({ api });
+    const close = store.getState().init();
+    try {
+      await vi.waitFor(() => expect(store.getState().daily).toBe(true));
+      await store.getState().requestDailyExport();
+      expect(store.getState().exportJob).toMatchObject({ jobId: "daily-a", done: false });
+      onStatus(false);
+      done = true;
+      onStatus(true);
+      onEvent({ type: "hello", projectId: "A", revision: 0 });
+      await vi.waitFor(() =>
+        expect(store.getState().exportJob).toMatchObject({ done: true, file: "/out/a" }),
+      );
+      store.getState().requestProjectSwitch("B");
+      await vi.waitFor(() => expect(store.getState().projectId).toBe("B"));
+    } finally {
+      close();
+    }
+  });
+
+  it("直接打开旧运行的链接时保留该工程 ID 和每日导出入口", async () => {
+    installWindow("old-daily");
+    const api = createApi((id) =>
+      id === "old-daily"
+        ? {
+            project: async () => ({ ok: true, id, name: id, project: emptyProject(), daily: true }),
+          }
+        : {},
+    );
+    const store = createWorkbenchStore(api);
+    store.setState({ api });
+    const close = store.getState().init();
+    try {
+      await vi.waitFor(() =>
+        expect(store.getState()).toMatchObject({ projectId: "old-daily", daily: true }),
+      );
+    } finally {
+      close();
+    }
   });
 
   it("并发写入中一项失败后，后续成功不会抹掉失败并放行切换", async () => {

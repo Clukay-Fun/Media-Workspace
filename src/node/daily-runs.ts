@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { isAbsolute, join, relative, sep } from "node:path";
+import { loadProject } from "./store";
 
 export type DailyStep = {
   stage: string;
@@ -46,4 +47,29 @@ export async function writeDailyRun(workDir: string, record: DailyRunRecord): Pr
 }
 export async function readDailyRun(workDir: string): Promise<DailyRunRecord> {
   return JSON.parse(await readFile(join(workDir, "run.json"), "utf8")) as DailyRunRecord;
+}
+
+export function isReviewableDailyRun(record: DailyRunRecord): boolean {
+  return record.status === "待审" || record.status === "已导出";
+}
+
+export async function readDailyProject(runsRoot: string, id: string) {
+  if (!/^\d{8}-[a-zA-Z0-9-]+$/.test(id)) return null;
+  try {
+    const path = join(await realpath(runsRoot), id);
+    if ((await realpath(path)) !== path) return null;
+    const record = await readDailyRun(path);
+    if (
+      record.runId !== id ||
+      record.date !== id.slice(0, 8) ||
+      typeof record.projectDir !== "string"
+    )
+      return null;
+    const projectDir = await realpath(record.projectDir);
+    const rel = relative(path, projectDir);
+    if (!rel || isAbsolute(rel) || rel === ".." || rel.startsWith(`..${sep}`)) return null;
+    return { path, record, projectDir, project: await loadProject(projectDir) };
+  } catch {
+    return null;
+  }
 }

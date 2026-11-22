@@ -158,6 +158,7 @@ export function createApp(ctx: AppContext): Hono {
       id: p.id,
       name: basename(p.dir, ".mwproj"),
       dir: p.dir,
+      ...(p.dailyRunDir ? { daily: true } : {}),
       project: await loadProject(p.dir),
     });
   });
@@ -336,6 +337,13 @@ export function createApp(ctx: AppContext): Hono {
     const p = await projectContext(c);
     const req = await body(c, ExportRequest);
     return c.json({ ok: true, projectId: p.id, jobId: p.exports.start(req.out) });
+  });
+
+  app.get(`${ROUTES.export}/:jobId`, async (c) => {
+    const p = await projectContext(c);
+    const job = p.exports.status(c.req.param("jobId"));
+    if (!job) throw new MwError("NOT_FOUND", "找不到这个工程的导出任务");
+    return c.json({ ok: true, projectId: p.id, job });
   });
 
   app.post(ROUTES.cover, async (c) => {

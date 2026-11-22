@@ -22,11 +22,18 @@ export function TopBar() {
   const exportJob = useStore((s) => s.exportJob);
   const leftOpen = useStore((s) => s.leftOpen);
   const sideOpen = useStore((s) => s.sideOpen);
-  const { startExport, setLeftTab, setLeftOpen, setSideOpen } = useStore.getState();
+  const {
+    startExport,
+    requestDailyExport,
+    resolveDailyExport,
+    setLeftTab,
+    setLeftOpen,
+    setSideOpen,
+  } = useStore.getState();
   const exporting = exportJob !== null && !exportJob.done;
   const exportStatus = exporting ? `导出中 ${Math.round(exportJob.progress * 100)}%` : "导出";
-  const [confirmExport, setConfirmExport] = useState<number | null>(null);
-  const daily = projects.find((item) => item.id === projectId)?.daily === true;
+  const confirmExport = useStore((s) => s.dailyExportConfirmation);
+  const daily = useStore((s) => s.daily);
   const [switchOpen, setSwitchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const switcher = useRef<HTMLDivElement>(null);
@@ -158,19 +165,8 @@ export function TopBar() {
           title={daily && !exporting ? "导出成品（三件套）" : exportStatus}
           disabled={exporting || !project}
           onClick={() => {
-            if (!daily || !project) {
-              void startExport();
-              return;
-            }
-            const revision = project.revision;
-            void useStore
-              .getState()
-              .api.dailyExportStatus()
-              .then((status) => {
-                if (status.exists) setConfirmExport(revision);
-                else void useStore.getState().startDailyExport(revision, false);
-              })
-              .catch((e) => toast(`导出检查失败：${String(e)}`, "error"));
+            if (daily) void requestDailyExport();
+            else void startExport();
           }}
           style={{ "--progress": exporting ? exportJob.progress : 0 } as React.CSSProperties}
         >
@@ -192,17 +188,11 @@ export function TopBar() {
             aria-label="确认替换成品"
           >
             <p>成品已存在，替换？旧的会备份</p>
-            <button type="button" onClick={() => setConfirmExport(null)}>
+            <p>{confirmExport.target}</p>
+            <button type="button" onClick={() => void resolveDailyExport(false)}>
               取消
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                const revision = confirmExport;
-                setConfirmExport(null);
-                void useStore.getState().startDailyExport(revision, true);
-              }}
-            >
+            <button type="button" onClick={() => void resolveDailyExport(true)}>
               替换
             </button>
           </section>

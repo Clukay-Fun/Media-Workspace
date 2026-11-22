@@ -1,13 +1,13 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, open, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { checkDeliveryFiles, deliveryName } from "../core/daily-checks";
 import { parseDailyBlocks } from "../core/daily-script";
 import { exportDaily, runDaily } from "./daily";
-import { readDailyRun } from "./daily-runs";
+import { isReviewableDailyRun, readDailyProject, readDailyRun } from "./daily-runs";
 import { loadDailyTemplate } from "./daily-template";
 import { mwHome } from "./paths";
 
@@ -15,7 +15,7 @@ export async function dailyInputs() {
   const template = await loadDailyTemplate(join(mwHome(), "library"));
   return template.inputs?.folder ?? join(homedir(), "Desktop", "原片");
 }
-export async function recentDailyRun(date: string) {
+export async function recentDailyRun(date: string, purpose?: "open" | "export") {
   if (!/^\d{8}$/.test(date)) throw new Error("日期必须为八位数字");
   const root = join(mwHome(), "runs");
   const dirs = await readdir(root, { withFileTypes: true }).catch(() => []);
@@ -27,6 +27,7 @@ export async function recentDailyRun(date: string) {
           const path = join(root, d.name);
           try {
             const record = await readDailyRun(path);
+            if (record.runId !== d.name || record.date !== date) return null;
             return { path, record };
           } catch {
             return null;
@@ -36,7 +37,18 @@ export async function recentDailyRun(date: string) {
   )
     .filter((x) => x !== null)
     .sort((a, b) => b.record.runId.localeCompare(a.record.runId));
-  return candidates[0] ?? null;
+  if (!purpose) return candidates[0] ?? null;
+  for (const candidate of candidates) {
+    if (!isReviewableDailyRun(candidate.record)) continue;
+    const run = await readDailyProject(root, candidate.record.runId);
+    if (!run || !isReviewableDailyRun(run.record)) continue;
+    if (purpose === "export") {
+      const cover = await stat(join(run.path, "cover.jpg")).catch(() => null);
+      if (!cover?.isFile()) continue;
+    }
+    return run;
+  }
+  return null;
 }
 export async function listDaily() {
   const folder = await dailyInputs(),
@@ -100,12 +112,13 @@ export async function exportDailyByDate(
   dateOrPath: string,
   options: { replace?: boolean; deliverRoot?: string },
 ) {
-  const run = /^\d{8}$/.test(dateOrPath) ? await recentDailyRun(dateOrPath) : null;
-  if (/^\d{8}$/.test(dateOrPath) && !run) throw new Error(`找不到 ${dateOrPath} 的运行记录`);
+  const byDate = /^\d{8}$/.test(dateOrPath);
+  const run = byDate ? await recentDailyRun(dateOrPath, "export") : null;
+  if (byDate && !run) throw new Error(`找不到 ${dateOrPath} 可导出的工程和封面`);
   return exportDaily(run?.path ?? resolve(dateOrPath), options);
 }
 export async function openDaily(date: string) {
-  const run = await recentDailyRun(date);
+  const run = await recentDailyRun(date, "open");
   if (!run || typeof run.record.projectDir !== "string") throw new Error(`找不到 ${date} 的工程`);
   const root = join(mwHome(), "runs"),
     pidFile = join(root, "daily-server.json");
@@ -128,9 +141,10 @@ export async function openDaily(date: string) {
       previous.allProjects
     ) {
       try {
-        const response = await fetch("http://127.0.0.1:5170/api/projects");
-        const body = (await response.json()) as { projects?: { id: string }[] };
-        if (body.projects?.some((p) => p.id === run.record.runId))
+        const response = await fetch(
+          `http://127.0.0.1:5170/api/project?project=${encodeURIComponent(run.record.runId)}`,
+        );
+        if (response.ok)
           return {
             url: `http://127.0.0.1:5170/?project=${encodeURIComponent(run.record.runId)}`,
             pid: previous.pid,

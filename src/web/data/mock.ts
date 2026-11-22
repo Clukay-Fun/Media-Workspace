@@ -180,7 +180,9 @@ export function createMockApi(): Api {
     },
   ];
   const listeners = new Set<(e: LiveEvent) => void>();
+  let exportJob: Extract<ServerEvent, { type: "export" }> | undefined;
   const emit = (e: ServerEvent) => {
+    if (e.type === "export") exportJob = e;
     for (const fn of listeners) fn({ ...e, projectId: "示例" });
   };
   const current = () => entries.at(-1)?.project ?? init;
@@ -438,9 +440,14 @@ export function createMockApi(): Api {
     },
     dailyExportStatus: async () => ({ ok: true as const, exists: false, target: "" }),
     dailyExport: async () => ({ ok: true as const, jobId: "mock-daily" }),
+    exportStatus: async (jobId) => {
+      if (exportJob?.jobId !== jobId) throw new ApiFailure("NOT_FOUND", "找不到导出任务");
+      return { ok: true, job: exportJob };
+    },
     exportVideo: async () => {
       const jobId = `export-mock-${Date.now()}`;
       let p = 0;
+      emit({ type: "export", jobId, progress: 0, done: false });
       const tick = setInterval(() => {
         p = Math.min(1, p + 0.08);
         const done = p >= 1;

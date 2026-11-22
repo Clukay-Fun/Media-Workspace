@@ -146,6 +146,7 @@ export type ProjectResponse = {
   name: string;
   dir?: string;
   project: Project;
+  daily?: boolean;
 };
 export type AvailableProject = { id: string; name: string; revision: number; daily?: boolean };
 export type ProjectsResponse = { ok: true; projects: AvailableProject[] };
@@ -217,6 +218,7 @@ export type RevisionDiffResponse = {
 };
 
 export type ExportStarted = { ok: true; jobId: string };
+export type ExportStatus = { ok: true; job: ExportEvent };
 
 /** 导出封面（POST /api/cover）：file 是生成的 PNG 绝对路径，frame 是截的那一帧 */
 export type CoverResponse = { ok: true; revision: number; file: string; frame: number };
@@ -264,6 +266,21 @@ export type PeaksResponse = { ok: true; msPerPeak: number; peaks: number[] };
 
 // ---- 推送（GET /api/events，SSE） ----
 
+export type ExportEvent = {
+  type: "export";
+  jobId: string;
+  progress: number;
+  done: boolean;
+  file?: string;
+  error?: { code: string; message: string };
+  fontWarnings?: FontWarning[];
+  files?: string[];
+  revision?: number;
+  stale?: boolean;
+  stage?: string;
+  hint?: string;
+};
+
 export type ServerEvent =
   | {
       type: "project";
@@ -273,20 +290,7 @@ export type ServerEvent =
       source: "cli" | "mcp" | "ui";
       kind: HistoryEntry["kind"];
     }
-  | {
-      type: "export";
-      jobId: string;
-      progress: number;
-      done: boolean;
-      file?: string;
-      error?: { code: string; message: string };
-      fontWarnings?: FontWarning[];
-      files?: string[];
-      revision?: number;
-      stale?: boolean;
-      stage?: string;
-      hint?: string;
-    }
+  | ExportEvent
   /** 批注有变化（任何来源），重新拉 GET /api/comments */
   | { type: "review" };
 
@@ -306,6 +310,7 @@ export const ROUTES = {
   redo: "/api/redo",
   peaks: (assetId: string) => `/api/media/${encodeURIComponent(assetId)}/peaks`,
   export: "/api/export",
+  exportJob: (id: string) => `/api/export/${encodeURIComponent(id)}`,
   cover: "/api/cover",
   lint: "/api/lint",
   comments: "/api/comments",
