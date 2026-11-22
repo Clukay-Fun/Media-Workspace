@@ -42,7 +42,7 @@ import { fontWarningsForStyles, getFontCatalog } from "./fonts";
 import { getDefaultOutro, getLayout } from "./library";
 import { decodeAudioSamples, importMedia, probeMedia } from "./media";
 import { projectFiles, resolveProjectDir } from "./paths";
-import { exportVideo, renderStills } from "./render";
+import { exportVideo, type ExportOptions as RenderOptions, renderStills } from "./render";
 import {
   applyToProject,
   emptyProject,
@@ -1050,6 +1050,7 @@ export type ExportOptions = {
   snapshot?: Project;
   out?: string;
   concurrency?: number;
+  x264Preset?: RenderOptions["x264Preset"];
   onLog?: (s: string) => void;
   onProgress?: (p: { progress: number; renderedFrames: number }) => void;
 };
@@ -1065,6 +1066,7 @@ export async function exportProject(dir: string, o: ExportOptions = {}) {
   const r = await exportVideo(dir, p, {
     out: file,
     concurrency: o.concurrency,
+    x264Preset: o.x264Preset,
     onLog: o.onLog,
     onProgress: o.onProgress,
   });

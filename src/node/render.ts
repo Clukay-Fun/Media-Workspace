@@ -4,7 +4,12 @@ import { mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { bundle } from "@remotion/bundler";
-import { renderMedia, renderStill, selectComposition } from "@remotion/renderer";
+import {
+  type RenderMediaOptions,
+  renderMedia,
+  renderStill,
+  selectComposition,
+} from "@remotion/renderer";
 import type { MainProps } from "../composition/Main";
 import type { FontWarning } from "../core/api";
 import { builtinStyles } from "../core/aspect";
@@ -188,6 +193,7 @@ function renderError(e: unknown): never {
 export type ExportOptions = {
   out: string;
   concurrency?: number;
+  x264Preset?: RenderMediaOptions["x264Preset"];
   onProgress?: (p: { progress: number; renderedFrames: number }) => void;
   onLog?: (s: string) => void;
 };
@@ -210,6 +216,7 @@ export async function exportVideo(
       inputProps,
       codec: "h264",
       crf: 18,
+      x264Preset: opts.x264Preset,
       pixelFormat: "yuv420p",
       colorSpace: "bt709",
       audioCodec: "aac",

@@ -58,7 +58,6 @@ type Probe = {
     height?: number;
     r_frame_rate?: string;
     avg_frame_rate?: string;
-    nb_read_frames?: string;
     duration?: string;
   }[];
   format?: { duration?: string };
@@ -120,6 +119,7 @@ export async function exportDeliverables(options: {
       out: temp,
       concurrency: options.concurrency,
       snapshot: project,
+      x264Preset: "veryfast",
       onProgress: ({ progress }) => options.onProgress?.(progress),
     });
     renderMs = Date.now() - t0;
@@ -185,7 +185,6 @@ export async function exportDeliverables(options: {
           await run(process.env.MW_FFPROBE ?? "ffprobe", [
             "-v",
             "error",
-            "-count_frames",
             "-show_streams",
             "-show_format",
             "-of",
@@ -206,18 +205,37 @@ export async function exportDeliverables(options: {
       v.height !== 1920 ||
       v.r_frame_rate !== "30/1" ||
       v.avg_frame_rate !== "30/1" ||
-      Number(v.nb_read_frames) !== timeline.durationInFrames ||
       a.codec_name !== "aac"
     )
       throw new Error("MP4 视频或音频规格不符");
     const difference = Math.abs(Number(v.duration) - Number(a.duration));
     if (!Number.isFinite(difference) || difference >= 0.001)
       throw new Error(`音视频流时长差 ${difference} 秒，未小于 1ms`);
-    await run(
+    const decoded = await run(
       process.env.MW_FFMPEG ?? "ffmpeg",
-      ["-v", "error", "-xerror", "-i", video, "-f", "null", "-"],
+      [
+        "-v",
+        "error",
+        "-xerror",
+        "-i",
+        video,
+        "-map",
+        "0:v:0",
+        "-map",
+        "0:a:0",
+        "-fps_mode",
+        "passthrough",
+        "-progress",
+        "pipe:1",
+        "-nostats",
+        "-f",
+        "null",
+        "-",
+      ],
       { maxBuffer: 4 * 1024 * 1024 },
     );
+    const frames = Number([...decoded.stdout.matchAll(/^frame=(\d+)\s*$/gm)].at(-1)?.[1]);
+    if (frames !== timeline.durationInFrames) throw new Error("完整解码帧数与时间线不一致");
     const image = (await probe(jpg)).streams.find((s) => s.codec_type === "video");
     if (
       !image ||
@@ -227,7 +245,7 @@ export async function exportDeliverables(options: {
       throw new Error("JPG 尺寸不符");
     if (!checkDeliveryFiles(name, await readdir(staging))) throw new Error("交付文件集合不符");
     checks.push(
-      `MP4 ${v.nb_read_frames} 帧，音视频差 ${difference * 1000}ms，容器 ${info.format?.duration ?? "未知"} 秒，完整解码通过`,
+      `MP4 ${frames} 帧，音视频差 ${difference * 1000}ms，容器 ${info.format?.duration ?? "未知"} 秒，完整解码通过`,
       "JPG 尺寸",
       "文件集合",
     );
