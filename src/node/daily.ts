@@ -298,7 +298,11 @@ export async function runDaily(options: Args) {
       if (recognized.lastTokenEndMs === undefined)
         warnings.push("识音未提供最后一字时长，封面时间使用字幕末端估算");
       const candidateStart = Date.now();
-      const candidates = await candidateScores(options.videoPath, end, pre.probe.durationMs);
+      const candidates = await candidateScores(
+        options.videoPath,
+        end,
+        pre.probe.videoDurationMs ?? pre.probe.durationMs,
+      );
       const candidateMs = Date.now() - candidateStart;
       const chosen =
         options.coverAt ??

@@ -38,3 +38,12 @@ describe("每日文案解析", () => {
     expect(() => parseDailyBlocks(input)).toThrow(expected);
   });
 });
+
+it("日期标题格式直接生成双行标题并保留正文分段", () => {
+  const blocks = parseDailyBlocks(
+    "20261126-批量个人外汇罚单的来源\n第一句\n第二句\n20261127-秋后算账，如何自证清白\n第三句",
+  );
+  expect(blocks[0]?.titleLines.join("")).toBe("批量个人外汇罚单的来源");
+  expect(blocks[0]?.bodyLines).toEqual(["第一句", "第二句"]);
+  expect(blocks[1]?.titleLines).toEqual(["秋后算账", "如何自证清白"]);
+});

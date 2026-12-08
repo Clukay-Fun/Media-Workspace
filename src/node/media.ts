@@ -23,6 +23,7 @@ const HDR_TRANSFER = new Set(["arib-std-b67", "smpte2084"]);
 export type MediaProbe = {
   kind: Asset["kind"];
   durationMs: number;
+  videoDurationMs?: number;
   width?: number;
   height?: number;
   fps?: number;
@@ -88,6 +89,7 @@ export async function probeMedia(file: string): Promise<MediaProbe> {
     durationMs: isImage ? 0 : Math.round(durationS * 1000),
     ...(video
       ? {
+          ...(Number(video.duration) > 0 ? { videoDurationMs: Number(video.duration) * 1000 } : {}),
           width: swap ? video.height : video.width,
           height: swap ? video.width : video.height,
           fps: isImage ? undefined : nominal,

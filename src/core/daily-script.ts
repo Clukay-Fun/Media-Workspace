@@ -21,7 +21,25 @@ export function parseDailyBlocks(text: string): DailyBlock[] {
   const lines = text
     .replace(/^\uFEFF/, "")
     .replace(/\r\n?|\n/g, "\n")
-    .split("\n");
+    .split("\n")
+    .flatMap((line) => {
+      const match = /^(\d{8})\s*[-－]\s*(\S.*)$/.exec(line.trim());
+      if (!match) return [line];
+      const title = match[2]!.trim();
+      const middle = title.length / 2;
+      const boundaries = [...new Intl.Segmenter("zh", { granularity: "word" }).segment(title)]
+        .map((part) => part.index)
+        .filter((index) => index > 0);
+      const punctuation = [...title.matchAll(/[，,、]/g)]
+        .filter((m) => m.index > 0 && m.index + 1 < title.length)
+        .sort((a, b) => Math.abs(a.index - middle) - Math.abs(b.index - middle))[0];
+      const cut =
+        punctuation?.index ??
+        boundaries.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))[0] ??
+        [...title][0]!.length;
+      const second = title.slice(cut + (punctuation ? 1 : 0)).trim();
+      return [`- [ ] ${match[1]}｜`, `【${title.slice(0, cut).trim()}`, `${second}】`];
+    });
   const blocks: DailyBlock[] = [];
   const seen = new Set<string>();
   let i = 0;
