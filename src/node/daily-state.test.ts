@@ -36,6 +36,8 @@ vi.mock("./daily-delivery", () => ({
   },
 }));
 vi.mock("./daily-cover", () => ({
+  candidateVideoDuration: (p: { videoDurationMs?: number; durationMs: number }) =>
+    p.videoDurationMs ?? p.durationMs,
   candidateScores: async () => ({ candidates: [{ frame: 3, atMs: 100 }], recommended: 3 }),
   prepareDailyCover: async () => ({ fit: { size: 112 } }),
   coverPngToJpg: async () => {},

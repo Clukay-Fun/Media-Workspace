@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { assertSafeCoverProject } from "./daily-cover";
 
 it("封面工程及缓存必须是 runs 内的真实目录", async () => {
@@ -18,13 +18,17 @@ it("封面工程及缓存必须是 runs 内的真实目录", async () => {
 });
 
 import { execFileSync } from "node:child_process";
-import { homedir } from "node:os";
 import { compile } from "../core/compile";
 import { makeCoverFirstFrame } from "./daily-cover";
 import { applyToProject, initProject, loadProject } from "./store";
 
+const ownedRoots: string[] = [];
+afterEach(async () => {
+  for (const root of ownedRoots.splice(0)) await rm(root, { recursive: true, force: true });
+});
 it("一帧无音轨、幂等，且片尾重叠九帧", async () => {
-  const root = await mkdtemp(join(homedir(), "MediaWorkspace/runs/t3-unit-"));
+  const root = await mkdtemp(join(tmpdir(), "t3-unit-"));
+  ownedRoots.push(root);
   const dir = join(root, "test.mwproj");
   await initProject(dir);
   const png = join(root, "cover.png");
@@ -97,12 +101,12 @@ it("一帧无音轨、幂等，且片尾重叠九帧", async () => {
       },
     ],
   });
-  const first = await makeCoverFirstFrame(dir, png);
+  const first = await makeCoverFirstFrame(dir, png, root);
   expect(first.changed).toBe(true);
   if (first.changed)
     expect(first.probe?.streams).toEqual([{ codec_type: "video", nb_read_frames: "1" }]);
   const before = await loadProject(dir);
-  const again = await makeCoverFirstFrame(dir, png);
+  const again = await makeCoverFirstFrame(dir, png, root);
   expect(again.changed).toBe(false);
   expect(await loadProject(dir)).toEqual(before);
   expect(compile(before).durationInFrames).toBe(532);
@@ -119,7 +123,7 @@ it("一帧无音轨、幂等，且片尾重叠九帧", async () => {
     "1",
     replacement,
   ]);
-  expect((await makeCoverFirstFrame(dir, replacement)).changed).toBe(true);
+  expect((await makeCoverFirstFrame(dir, replacement, root)).changed).toBe(true);
   const updated = await loadProject(dir);
   const main = updated.tracks.find((track) => track.kind === "video" && track.main);
   expect(main?.items.filter((item) => item.id === "intro-cover")).toHaveLength(1);

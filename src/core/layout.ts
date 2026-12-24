@@ -38,6 +38,8 @@ export const Layout = z.strictObject({
   captionMaxChars: z.number().int().min(4).max(40).nullable().default(null),
   /** 主轨口播的倍速（用户习惯整体加速、不剪句中停顿），1 = 原速 */
   speed: z.number().min(0.5).max(2).default(1),
+  /** 导入到空主轨时，自动裁掉素材前后的静音空白，句中停顿保留 */
+  trimEdges: z.boolean().default(true),
   savedAt: z.string().default(""),
 });
 export type Layout = z.infer<typeof Layout>;

@@ -36,7 +36,7 @@ export function parseDailyBlocks(text: string): DailyBlock[] {
       const cut =
         punctuation?.index ??
         boundaries.sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle))[0] ??
-        [...title][0]!.length;
+        [...title].slice(0, Math.max(1, Math.floor([...title].length / 2))).join("").length;
       const second = title.slice(cut + (punctuation ? 1 : 0)).trim();
       return [`- [ ] ${match[1]}｜`, `【${title.slice(0, cut).trim()}`, `${second}】`];
     });

@@ -21,6 +21,7 @@ import {
 import { hasAsrModel } from "./asr";
 import {
   candidateScores,
+  candidateVideoDuration,
   coverPngToJpg,
   makeCoverFirstFrame,
   prepareDailyCover,
@@ -168,6 +169,21 @@ export async function runDaily(options: Args) {
     const pre = await step("预检", async () => {
       const script = options.scriptText ?? (await readFile(options.scriptPath ?? "", "utf8"));
       const block = selectDailyBlock(parseDailyBlocks(script), options.date);
+      const autoTitle = script
+        .replace(/^\uFEFF/, "")
+        .split(/\r\n?|\n/)
+        .some((line) => new RegExp(`^${options.date}\\s*[-－]\\s*\\S`).test(line.trim()));
+      if (autoTitle) {
+        record.reviewPoints = [
+          {
+            kind: "title_auto_split",
+            atMs: 0,
+            text: block.titleLines.join(" / "),
+            reason: "标题自动拆行，请确认",
+          },
+        ];
+        warnings.push("标题自动拆行，请确认");
+      }
       await access(options.videoPath);
       const probe = await probeMedia(options.videoPath);
       if (probe.kind !== "video") throw new Error("输入不是视频");
@@ -253,7 +269,7 @@ export async function runDaily(options: Args) {
               asset: "mainasset",
               inMs: 0,
               outMs: pre.probe.durationMs,
-              speed: 1,
+              speed: pre.template.speed,
             },
           },
         ],
@@ -301,7 +317,7 @@ export async function runDaily(options: Args) {
       const candidates = await candidateScores(
         options.videoPath,
         end,
-        pre.probe.videoDurationMs ?? pre.probe.durationMs,
+        candidateVideoDuration(pre.probe),
       );
       const candidateMs = Date.now() - candidateStart;
       const chosen =
@@ -617,6 +633,7 @@ export async function runDaily(options: Args) {
   } catch (error) {
     record.status = "失败";
     record.error = String(error);
+    record.failedStage = stage;
     await writeDailyRun(workDir, record);
     return {
       ok: false as const,

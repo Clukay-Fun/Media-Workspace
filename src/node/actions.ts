@@ -181,7 +181,9 @@ export async function importAsset(
     durationMs > 0 &&
     main &&
     main.items.length === 0;
-  const speed = toMain ? ((await getLayout().catch(() => null))?.speed ?? 1) : 1;
+  const layout = toMain ? await getLayout().catch(() => null) : null;
+  const speed = layout?.speed ?? 1;
+  const trimEdges = layout?.trimEdges ?? false;
   const clip = toMain ? fresh("c") : undefined;
   const res = await applyToProject(dir, {
     ops: [
@@ -208,8 +210,19 @@ export async function importAsset(
     actor: o.actor,
     ...templateOpts,
   });
+  const trimmed =
+    clip && trimEdges
+      ? await removeSilenceProject(dir, {
+          edgesOnly: true,
+          baseRevision: res.revision,
+          source: o.source,
+          actor: o.actor,
+          onLog: o.onLog,
+        })
+      : null;
   return {
     ...res,
+    ...(trimmed ? { revision: trimmed.revision, edgeTrim: trimmed } : {}),
     asset: id,
     // 主轨原来是空的：整段放上了主轨，倍速按账号设置
     ...(clip ? { mainClip: clip, speed } : {}),
@@ -1138,7 +1151,7 @@ export function guideInfo() {
       "字段名拼错会返回 UNKNOWN_FIELD，不会被悄悄忽略；item.update 的 set 里写 null 表示去掉这个字段（比如去掉转场 transitionIn: null）",
       "逐字节奏默认用剪映的前快后慢（stagger: { fraction: 0.75 } + inSlot），不看语音；要严格跟着念的速度出字时改用 spread 并跑 align，改了字幕文字后需要重新 align",
       "加标题、卡片之前先列方案（哪句话 → 加什么画面 → 用哪个模板 → 什么时间），给用户确认后再 apply；人已经写明了标题文字、要求直接出片时照用，不用再停下来问",
-      "import 视频时主轨空着会自动整段放上主轨（倍速按账号设置，返回 mainClip），接着就能 transcribe",
+      "import 视频时主轨空着会自动整段放上主轨（倍速按账号设置，开启 trimEdges 时自动裁掉前后空白，返回 mainClip），接着就能 transcribe",
       "只有原片（或原片 + 文稿）时用 transcribe 出字幕（不需要 SRT、不用再 align）：人给了文稿就传 script，字以文稿为准；返回的 check（漏读 / 多读 / 改口）列给人确认，不要自己改；一条字幕最多 16 字，账号 captionMaxChars 可设更小；字幕按框宽自然换行，不改字号",
       "transcribe 返回的 splitLines 是一句话太长被切开的地方，读一遍，断在词中间或不顺时用 caption.reflow 一步改：{ ids: [相邻几句的 ID], lines: [新的几行] }，字要和原来一样（标点可以不同），逐字时间跟着字走；行尾的顿号、逗号去掉",
       "人没说要剪停顿时只剪开头结尾的空白：remove-silence 加 edgesOnly（mw remove-silence --edges），句中停顿是说话节奏，保留；头尾各留 300ms，不会剪进字幕",

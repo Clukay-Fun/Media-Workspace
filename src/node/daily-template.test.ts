@@ -30,14 +30,14 @@ describe("每日模板", () => {
         family: "source-han-serif-sc",
         fallback: [],
         weight: 900,
-        size: 96,
+        size: 64,
         letterSpacing: 0,
         lineHeight: 1.22,
       },
       fill: "#F9E115",
       stroke: { color: "#000000", width: 4 },
       shadow: { color: "#00000080", blur: 10, x: 4, y: 4 },
-      layout: { ...layout, x: 540, y: 254, maxWidth: 960 },
+      layout: { ...layout, x: 540, y: 254, maxWidth: 960, maxLines: 3 },
     };
     expect(DEFAULT_DAILY_TEMPLATE).toEqual({
       id: "daily-speaking-v1",
@@ -87,10 +87,10 @@ describe("每日模板", () => {
           layout: { ...title.layout, y: 1248, maxWidth: 1040 },
         },
       },
-      titleBar: { color: "#00000099", top: 110, height: 289 },
+      titleBar: { color: "#000000A3", top: 110, height: 303 },
       coverBand: { color: "#00000099", top: 1068, height: 360 },
       captions: { maxChars: 9, maxWidth: 840 },
-      coverFit: { stepPx: 4, minPx: 96 },
+      coverFit: { stepPx: 4, minPx: 72 },
       trim: { mode: "edges", keepMs: null, outroGapMs: 160 },
       outro: { enabled: true, source: "account-outro-json", maxCount: 1 },
       delivery: {
@@ -165,7 +165,7 @@ describe("每日模板", () => {
       }),
     ).toBe(112);
     expect(tried).toEqual([120, 116, 112]);
-    expect(DEFAULT_DAILY_TEMPLATE.styles.title.font.size).toBe(96);
+    expect(DEFAULT_DAILY_TEMPLATE.styles.title.font.size).toBe(64);
     expect(() => fitDailyCoverFont(DEFAULT_DAILY_TEMPLATE, () => 1041)).toThrow(/最小字号/);
   });
   it("仅在不存在时创建，已有文件包括无效文件均不覆盖", async () => {

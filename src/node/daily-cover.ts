@@ -56,6 +56,10 @@ import { applyToProject, loadProject } from "./store";
 
 const run = promisify(execFile);
 
+export function candidateVideoDuration(probe: { videoDurationMs?: number; durationMs: number }) {
+  return probe.videoDurationMs ?? probe.durationMs;
+}
+
 export async function candidateScores(
   file: string,
   speechEndMs: number,
@@ -64,7 +68,7 @@ export async function candidateScores(
 ) {
   const candidates = coverCandidateTimes({ speechEndMs, durationMs, fps });
   const last = Math.max(0, Math.ceil((durationMs * fps) / 1000) - 1);
-  const read = async (frame: number) => {
+  const readFrame = async (frame: number) => {
     const { stdout } = await run(
       process.env.MW_FFMPEG ?? "ffmpeg",
       [
@@ -85,6 +89,22 @@ export async function candidateScores(
       { encoding: "buffer", maxBuffer: 1024 * 1024 },
     );
     return stdout;
+  };
+  const read = async (frame: number) => {
+    const requested = Math.max(0, Math.min(last, frame));
+    const first = await readFrame(requested);
+    if (first.length === 270 * 480) return first;
+    const adjacent = requested > 0 ? requested - 1 : requested + 1;
+    if (adjacent > last)
+      throw new Error(
+        `封面候选帧 ${requested} 灰度数据 ${first.length} 字节，应为 129600 字节；没有相邻帧`,
+      );
+    const retry = await readFrame(adjacent);
+    if (retry.length !== 270 * 480)
+      throw new Error(
+        `封面候选帧 ${requested} 灰度数据 ${first.length} 字节，应为 129600 字节；重试相邻帧 ${adjacent} 得到 ${retry.length} 字节`,
+      );
+    return retry;
   };
   const gray = await Promise.all(
     candidates.candidates.map(async ({ frame }) => ({
@@ -171,8 +191,8 @@ export async function coverPngToJpg(png: string, jpg: string) {
     jpg,
   ]);
 }
-export async function makeCoverFirstFrame(dir: string, png: string) {
-  await assertSafeCoverProject(dir);
+export async function makeCoverFirstFrame(dir: string, png: string, runsRoot?: string) {
+  await assertSafeCoverProject(dir, runsRoot);
   const p = await loadProject(dir);
   const main = p.tracks.find((t) => t.kind === "video" && t.main);
   if (!main || main.kind !== "video") throw new MwError("VALIDATION", "缺少主轨");

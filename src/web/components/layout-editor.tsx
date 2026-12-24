@@ -16,6 +16,7 @@ export function LayoutEditorCard() {
     captionStyle: null,
     captionMaxChars: null,
     speed: 1,
+    trimEdges: true,
     savedAt: "",
   };
   const setFace = (k: "cx" | "top" | "bottom", v: number) => {
@@ -60,6 +61,15 @@ export function LayoutEditorCard() {
             ×
           </span>
         </div>
+        <label className="layout-check">
+          <input
+            type="checkbox"
+            checked={base.trimEdges}
+            onChange={(e) => void saveLayout({ ...base, trimEdges: e.currentTarget.checked })}
+          />
+          自动裁剪前后空白
+        </label>
+        <p className="layout-hint">只裁剪素材开头和结尾的空白，句中停顿保留。</p>
         <strong>字幕字数</strong>
         <p className="layout-hint">
           AI 识音出字幕时一条最多几个字，比一行长时折成两行；空着 = 按字幕样式每条一行

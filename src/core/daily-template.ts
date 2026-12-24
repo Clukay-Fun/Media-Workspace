@@ -56,16 +56,16 @@ export const DailyTemplate = z.strictObject({
     }),
   }),
   steps: z.tuple([z.literal("export-cover-from-untrimmed-timeline"), z.literal("trim-edges")]),
-  speed: z.literal(1),
+  speed: z.number().min(0.5).max(2).default(1),
 });
 export type DailyTemplate = z.infer<typeof DailyTemplate>;
 
 const title = TextStyle.parse({
-  font: { family: "source-han-serif-sc", weight: 900, size: 96, lineHeight: 1.22 },
+  font: { family: "source-han-serif-sc", weight: 900, size: 64, lineHeight: 1.22 },
   fill: "#F9E115",
   stroke: { color: "#000000", width: 4 },
   shadow: { color: "#00000080", blur: 10, x: 4, y: 4 },
-  layout: { x: 540, y: 254, maxWidth: 960 },
+  layout: { x: 540, y: 254, maxWidth: 960, maxLines: 3 },
 });
 const captionBase = BUILTIN_STYLES["caption-word-yellow"];
 export const DEFAULT_DAILY_TEMPLATE: DailyTemplate = DailyTemplate.parse({
@@ -92,10 +92,10 @@ export const DEFAULT_DAILY_TEMPLATE: DailyTemplate = DailyTemplate.parse({
       layout: { ...title.layout, x: 540, y: 1248, maxWidth: 1040 },
     },
   },
-  titleBar: { color: "#00000099", top: 110, height: 289 },
+  titleBar: { color: "#000000A3", top: 110, height: 303 },
   coverBand: { color: "#00000099", top: 1068, height: 360 },
   captions: { maxChars: 9, maxWidth: 840 },
-  coverFit: { stepPx: 4, minPx: 96 },
+  coverFit: { stepPx: 4, minPx: 72 },
   trim: { mode: "edges", keepMs: null, outroGapMs: 160 },
   outro: { enabled: true, source: "account-outro-json", maxCount: 1 },
   delivery: {
